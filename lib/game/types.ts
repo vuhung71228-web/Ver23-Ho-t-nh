@@ -19,7 +19,9 @@ export type StatKey =
   | "mag" // magic power
   | "def" // physical defense
   | "res" // magic resistance
-  | "spd" // speed (turn order + attack speed)
+  | "spd" // speed (turn order only)
+  | "asp" // attack speed (basic-attack extra hits; base 100 = 1.0x)
+  | "cdr" // cooldown haste (smooth CD reduction: baseCD / (1 + cdr/100); base 0)
   | "crit" // crit chance %
   | "critDmg" // crit damage multiplier %
   | "acc" // accuracy %
@@ -81,8 +83,12 @@ export type StatusEffect = {
     | "defDown"
     | "spdUp"
     | "spdDown"
+    | "aspUp"
+    | "aspDown"
+    | "cdrUp"
+    | "cdrDown"
     | "regen"
-    | "warFire"  // Chiến Hỏa — battlefield pressure debuff (amplifies dmg, reduces healing)
+    | "warFire"  // Chiến Hỏa — battlefield pressure debuff (true dmg through shields, reduces healing & shields)
     | "resDown"  // giảm RES
     | "silence"  // khóa kỹ năng active
     | "__tracker" // internal stack counter — never affects combat calculations
@@ -104,6 +110,8 @@ export type SkillEffect = {
   heal?: { scale: number; stat: "atk" | "mag" | "hp" }
   // Apply status to target (or self)
   status?: Omit<StatusEffect, "id"> & { target?: SkillTargeting }
+  // Apply partial anti-heal (__anti_heal_pct) to target
+  antiHeal?: { pct: number; turns: number }
   // Energy gain (for fun)
   cooldownReductionAll?: number
 }
@@ -122,8 +130,13 @@ export type Skill = {
   description: string
   cooldown: number // turns
   targeting: SkillTargeting
+  targetRule?: "lowestHp" | "highestThreat" | "buffed" | "backline"
   effects: SkillEffect[]
   ultimate?: boolean
+  // Scales damage stat/type with whichever of ATK/MAG is higher on caster
+  adaptive?: boolean
+  // Resets this skill's cooldown to 0 if it scores a kill (non-echo cast)
+  resetOnKill?: boolean
   // For combo: required skills (by id) that must be already learned to learn this
   comboRequires?: string[]
   // Tag used in skill tree dependencies
@@ -224,7 +237,7 @@ export type ItemPassive =
   | { kind: "chainLightning"; targets: number; dmgPct: number; stunChance: number; secondaryEffect?: "stun" | "bleed"; description: string }
   // ── Unique passives ────────────────────────────────────────────────
   | { kind: "autoUlt"; energyPerTurn: number; description: string }
-  | { kind: "frenzySword"; spdPerHit: number; description: string }
+  | { kind: "frenzySword"; aspPerHit?: number; spdPerHit?: number; description: string }
   | { kind: "soulDrain"; stealPct: number; energySteal?: number; statSteal?: string; description: string }
   | { kind: "deathMark"; threshold: number; dmgAmp: number; description: string }
   | { kind: "stormStrike"; chainChance: number; dmgDecay: number; description: string }
@@ -242,6 +255,8 @@ export type ItemPassive =
   | { kind: "teamAura"; auraKind: "frozenHeart" | "aegisDefense" | "ardentHealBuff" | "burnAura"; value: number; secondaryValue?: number; description: string }
   | { kind: "antiBurst"; maxSingleHitPct: number; triggerShieldPct?: number; description: string }
   | { kind: "tenacity"; ccDurationReducePct?: number; cleanOneDebuffChance?: number; description: string }
+  | { kind: "edgeOfNight"; thresholdPct: number; stealthTurns: number; shieldPct?: number; description: string }
+  | { kind: "stealthOnKill"; stealthTurns: number; cdResetTurns?: number; description: string }
 
 // Random innate bonus for purple+ gear
 export type ItemInnate = {
@@ -343,6 +358,12 @@ export type BattleUnit = {
   // Training Room sandbox source tracking (never mutates saved GameState)
   sourceOwnedUid?: string
   trainingLevelOverride?: number | null
+  // Target lock ("Ghim mục tiêu"), forced Duel, and Flank Exposure ("Hở cánh")
+  pinnedTargetUid?: string | null
+  overrideTargetUid?: string | null
+  overrideReason?: "taunt" | "duel" | null
+  duelOpponentUid?: string | null
+  flankExposed?: boolean
 }
 
 export type TrainingDummyConfig = {
@@ -378,6 +399,8 @@ export type CombatLogEntry = {
   dmgType?: DamageType
   dmgAmount?: number
   isCrit?: boolean
+  takenUid?: string   // uid của unit thực sự gánh/hấp thụ sát thương (tank chịu hộ, khiên chặn)
+  takenAmount?: number
 }
 
 export type CombatState = {

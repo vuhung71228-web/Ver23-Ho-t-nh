@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, memo, startTransition, forwardRef, useImperativeHandle, type CSSProperties } from "react"
 import { useGame, useGameSelector, useGameActions, getUnlockedTeamSlots, getTeamSlotUnlockStage } from "@/lib/game/state/store"
-import { canCastSkill, warFireStage, warFireDmgPct, warFireHealReduction, WAR_FIRE_START_ROUND, WAR_FIRE_MAX_STAGE } from "@/lib/game/engine/combat"
+import { canCastSkill, getLockedTarget, warFireStage, warFireDmgPct, warFireHealReduction, WAR_FIRE_START_ROUND, WAR_FIRE_MAX_STAGE } from "@/lib/game/engine/combat"
 import { ITEMS_BY_ID } from "@/lib/game/data/items"
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
 import { RARITY_BG_CLASS, RARITY_LABEL, RARITY_TEXT_CLASS } from "@/lib/game/data/rarity"
@@ -16,7 +16,8 @@ import { SettingsModal } from "@/components/game/settings-modal"
 import { FpsBadge } from "@/components/game/fps-badge"
 import type { VfxEvent } from "@/hooks/use-vfx"
 import { preloadAvatars } from "@/lib/game/avatar/avatar-cache"
-import { preloadUltSpriteSheets, getUltImpactSyncRatio } from "@/lib/game/vfx/ult-sprites"
+import { prewarmCombatUltSheets, resolveUltImpactPeak, getUltImpactSyncRatio, getUltDurationMult, resolveCasterBodyMotion, type CasterBodyMotion } from "@/lib/game/vfx/ult-sprites"
+import { getHeroUltProfile } from "@/lib/game/vfx/ult-cutscenes"
 import {
   resolveCelestialDomain,
   isCelestialRarityHero,
@@ -30,6 +31,7 @@ import {
   CelestialAmbientCanvas,
 } from "@/components/game/celestial-domain-overlay"
 import { CombatArenaCanvas, type CombatArenaCanvasHandle } from "@/components/game/combat-arena-canvas"
+import { UltTitleOverlay } from "@/components/game/ult-title-overlay"
 import { MobaHpBar } from "@/components/game/moba-hp-bar"
 import {
   parseCombatLogLine,
@@ -229,9 +231,9 @@ const TurnOrderChip = memo(function TurnOrderChip({ unit, isActive }: { unit: Ba
 
   return (
     <div className={cn(
-      "turn-order-chip flex items-center gap-1 pl-0.5 pr-1.5 sm:pl-1 sm:pr-2 py-0.5 rounded-lg border flex-shrink-0 transition-transform duration-200",
+      "turn-order-chip flex items-center gap-0.5 sm:gap-1 pl-0.5 pr-1 sm:pl-1 sm:pr-2 py-0.5 rounded-lg border flex-shrink-0 transition-transform duration-200",
       isActive
-        ? "turn-order-chip--active scale-[1.04]"
+        ? "turn-order-chip--active scale-[1.03]"
         : unit.side === "enemy"
           ? "turn-order-chip--enemy"
           : "turn-order-chip--ally",
@@ -240,26 +242,26 @@ const TurnOrderChip = memo(function TurnOrderChip({ unit, isActive }: { unit: Ba
       {isActive && <ChevronRight className="size-2.5 sm:size-3 text-amber-300 -mr-0.5 shrink-0" />}
       {!unit.isDummy && (
         <div className={cn(
-          "size-4 sm:size-5 rounded-full overflow-hidden border grid place-items-center shrink-0 bg-[#10131e] shadow-inner",
+          "size-4.5 sm:size-6 [@media(max-height:540px)]:!size-4.5 rounded-md overflow-hidden border grid place-items-center shrink-0 bg-[#14100d]/95 p-[1px]",
           isActive ? "border-amber-300 ring-1 ring-amber-300/45" : unit.side === "enemy" ? "border-rose-400/60" : "border-sky-400/60",
         )}>
           {avatarSrc
-            ? <img src={avatarSrc} alt={unit.name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(unit.templateId)} />
-            : <Icon className={cn("size-2.5", RARITY_TEXT_CLASS[unit.rarity])} />
+            ? <img decoding="async" src={avatarSrc} alt={unit.name} referrerPolicy="no-referrer" className={cn(getHeroAvatarImgClass(unit.templateId), unit.side === "enemy" && "-scale-x-100")} />
+            : <Icon className={cn("size-2 sm:size-2.5", RARITY_TEXT_CLASS[unit.rarity])} />
           }
         </div>
       )}
       {unit.isDummy && (
-        <Target className={cn("size-3 shrink-0 ml-0.5", unit.side === "enemy" ? "text-rose-300" : "text-sky-300")} />
+        <Target className={cn("size-2.5 sm:size-3 shrink-0 ml-0.5", unit.side === "enemy" ? "text-rose-300" : "text-sky-300")} />
       )}
       <span className={cn(
-        "font-sans text-[10px] font-bold tracking-tight whitespace-nowrap max-w-[78px] sm:max-w-[96px] truncate",
+        "font-sans text-[9px] sm:text-[10px] [@media(max-height:540px)]:!text-[9px] font-bold tracking-tight whitespace-nowrap max-w-[58px] sm:max-w-[96px] [@media(max-height:540px)]:!max-w-[68px] truncate",
         isActive ? "text-amber-100" : unit.side === "enemy" ? "text-rose-100" : "text-slate-100",
       )}>
         {unit.isBoss && "👑 "}
         {unit.name}
       </span>
-      {isUltReady && !dead && !unit.isDummy && <span className="text-[9px] text-[#f8de7e] leading-none drop-shadow">★</span>}
+      {isUltReady && !dead && !unit.isDummy && <span className="text-[8px] sm:text-[9px] text-[#f8de7e] leading-none drop-shadow">★</span>}
     </div>
   )
 })
@@ -279,8 +281,8 @@ const TurnOrderBar = memo(function TurnOrderBar({ combat }: { combat: NonNullabl
   }, [combat.order, combat.activeUnitIndex, combat.units])
 
   return (
-    <div className="turn-order-bar flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 [@media(max-height:540px)]:py-0.5 overflow-x-auto flex-shrink-0">
-      <span className="text-[9.5px] sm:text-[10px] uppercase tracking-wider text-amber-300/90 mr-0.5 sm:mr-1 flex-shrink-0 font-sans font-bold px-1.5 py-0.5 rounded bg-[#1d2236]/80 border border-[#c79a4b]/30">
+    <div className="turn-order-bar flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-3 py-0.5 sm:py-1 [@media(max-height:540px)]:py-0.5 overflow-x-auto flex-shrink-0">
+      <span className="text-[8.5px] sm:text-[10px] [@media(max-height:540px)]:!text-[8px] uppercase tracking-wider text-amber-300/90 mr-0.5 sm:mr-1 flex-shrink-0 font-sans font-bold px-1 sm:px-1.5 py-0.5 rounded bg-[#1d2236]/80 border border-[#c79a4b]/30">
         Lượt
       </span>
       {upcoming.map(({ unit, chipKey }, i) => (
@@ -297,6 +299,8 @@ const STAT_LABELS: Record<string, { label: string; icon: string; color: string }
   def:      { label: "Giáp",         icon: "🛡",  color: "text-[#78cca1]" },
   res:      { label: "Kháng phép",   icon: "🔰",  color: "text-[#7ab6e8]" },
   spd:      { label: "Tốc độ",       icon: "💨",  color: "text-[#f2ebd8]" },
+  asp:      { label: "Tốc đánh",     icon: "⚡",  color: "text-[#f8de7e]" },
+  cdr:      { label: "Hồi chiêu",    icon: "⏳",  color: "text-[#7ab6e8]" },
   crit:     { label: "Chí mạng",     icon: "💥",  color: "text-[#f8de7e]" },
   critDmg:  { label: "ST chí mạng",  icon: "🎯",  color: "text-[#e8a87c]" },
   acc:      { label: "Chính xác",    icon: "🏹",  color: "text-[#f2ebd8]" },
@@ -333,7 +337,7 @@ function HeroInspectModal({ unit, onClose }: { unit: BattleUnit; onClose: () => 
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-2.5 sm:p-4 bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-2.5 sm:p-4 bg-black/78"
       onClick={onClose}
     >
       <div
@@ -346,10 +350,11 @@ function HeroInspectModal({ unit, onClose }: { unit: BattleUnit; onClose: () => 
         {/* Header */}
         <div className="flex items-center gap-3 p-3 sm:p-4 border-b border-border/60 shrink-0">
           {!unit.isDummy && (
-            <div className={cn("size-12 sm:size-14 rounded-xl border-2 overflow-hidden flex-shrink-0 bg-background/60", RARITY_BG_CLASS[unit.rarity])}>
+            <div className="relative flex h-14 w-14 sm:h-16 sm:w-16 items-end justify-center flex-shrink-0">
+              <span aria-hidden className="octo-sprite-shadow pointer-events-none absolute bottom-0 left-1/2 h-2.5 w-11 -translate-x-1/2 rounded-full" />
               {avatarSrc
-                ? <img src={avatarSrc} alt={unit.name} className={getHeroAvatarImgClass(unit.templateId)} />
-                : <Icon className={cn("size-6 m-auto mt-3 sm:mt-4", RARITY_TEXT_CLASS[unit.rarity])} />
+                ? <img decoding="async" src={avatarSrc} alt={unit.name} className={getHeroAvatarImgClass(unit.templateId, cn("relative z-10 octo-sprite-drop", isEnemy && "-scale-x-100"))} />
+                : <Icon className={cn("relative z-10 size-7 mb-2", RARITY_TEXT_CLASS[unit.rarity])} />
               }
             </div>
           )}
@@ -436,9 +441,9 @@ function HeroInspectModal({ unit, onClose }: { unit: BattleUnit; onClose: () => 
 
               {/* Core stats grid */}
               <div className="grid grid-cols-2 gap-1.5">
-                {(["atk","mag","def","res","spd","crit","critDmg","acc","eva","lifesteal"] as const).map(key => {
+                {(["atk","mag","def","res","spd","asp","cdr","crit","critDmg","acc","eva","lifesteal"] as const).map(key => {
                   const val = unit.stats[key]
-                  if (val === undefined || (!unit.isDummy && val === 0)) return null
+                  if (val === undefined || (!unit.isDummy && val === 0 && key !== "cdr")) return null
                   if (unit.isDummy && !["def", "res"].includes(key)) return null
                   const s = STAT_LABELS[key]
                   return (
@@ -643,7 +648,7 @@ function StatusTooltipModal({ status, onClose }: {
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/72"
       onClick={onClose}
     >
       <div
@@ -738,6 +743,8 @@ function unitCardPropsEqual(
     unit: BattleUnit; active: boolean; isPlayer?: boolean; clickable?: boolean; targetHighlight?: "enemy" | "ally"
     onInspect?: (unit: BattleUnit) => void; onStatusClick?: (s: { kind: string; name: string; value: number; turns: number }) => void
     turnOrderIndex?: number; ultRole?: "caster" | "target" | "dimmed"; ultPhase?: "freeze" | "flash" | "impact"; ultColor?: string
+    ultBodyMotion?: CasterBodyMotion; ultBodyVars?: React.CSSProperties
+    isLockedTarget?: boolean; lockReason?: "pin" | "taunt" | "duel"
   },
   next: typeof prev
 ) {
@@ -746,8 +753,10 @@ function unitCardPropsEqual(
   if (prev.targetHighlight !== next.targetHighlight) return false
   if (prev.turnOrderIndex !== next.turnOrderIndex) return false
   if (prev.ultRole !== next.ultRole) return false
+  if (prev.isLockedTarget !== next.isLockedTarget) return false
+  if (prev.lockReason !== next.lockReason) return false
   if (next.ultRole && next.ultRole !== "target" && prev.ultPhase !== next.ultPhase) return false
-  if (next.ultRole === "caster" && prev.ultColor !== next.ultColor) return false
+  if (next.ultRole === "caster" && (prev.ultColor !== next.ultColor || prev.ultBodyMotion !== next.ultBodyMotion || prev.ultBodyVars !== next.ultBodyVars)) return false
   const pu = prev.unit, nu = next.unit
   return (
     pu.templateId === nu.templateId &&
@@ -762,6 +771,9 @@ function unitCardPropsEqual(
     pu.isDummy === nu.isDummy &&
     pu.dummyAutoHeal === nu.dummyAutoHeal &&
     pu.damageTakenTotal === nu.damageTakenTotal &&
+    pu.flankExposed === nu.flankExposed &&
+    pu.duelOpponentUid === nu.duelOpponentUid &&
+    pu.overrideReason === nu.overrideReason &&
     pu.stats.atk === nu.stats.atk &&
     pu.stats.mag === nu.stats.mag &&
     pu.stats.def === nu.stats.def &&
@@ -775,7 +787,7 @@ function unitCardPropsEqual(
 
 const UnitCard = memo(function UnitCard({
   unit, active, isPlayer, clickable, targetHighlight, onClick, onInspect, onStatusClick, onVfxReady, cardRef,
-  turnOrderIndex, ultRole, ultPhase, ultColor,
+  turnOrderIndex, ultRole, ultPhase, ultColor, ultBodyMotion, ultBodyVars, isLockedTarget, lockReason,
 }: {
   unit: BattleUnit; active: boolean; isPlayer?: boolean
   clickable?: boolean; targetHighlight?: "enemy" | "ally"; onClick?: () => void
@@ -787,6 +799,10 @@ const UnitCard = memo(function UnitCard({
   ultRole?: "caster" | "target" | "dimmed"
   ultPhase?: "freeze" | "flash" | "impact"
   ultColor?: string
+  ultBodyMotion?: CasterBodyMotion
+  ultBodyVars?: React.CSSProperties
+  isLockedTarget?: boolean
+  lockReason?: "pin" | "taunt" | "duel"
 }) {
   const Icon = ROLE_ICON[unit.role] || Sword
   const dead = unit.hp <= 0
@@ -1051,21 +1067,35 @@ const UnitCard = memo(function UnitCard({
   const shieldBarPct = Math.min(totalShieldPct * 100, 100)
   const visibleStatuses = unit.statuses.filter(s => !s.kind.startsWith("__"))
 
+  const idleDelay = `${((unit.uid.charCodeAt(unit.uid.length - 1) || 0) % 7) * 0.28}s`
+  const spriteImgClass = getHeroAvatarImgClass(
+    unit.templateId,
+    cn(
+      "relative z-10 h-full w-auto max-w-full octo-sprite-drop transition-transform duration-150",
+      !dead && "octo-sprite-idle",
+      !isPlayer && "-scale-x-100",
+      ultRole === "caster" && ultPhase === "flash" && "ult-avatar-slam",
+    ),
+  )
+
   return (
     <div
       ref={setCardElementRef}
       data-unit-uid={unit.uid}
       data-side={unit.side}
+      style={ultRole === "caster" ? ultBodyVars : undefined}
       className={cn(
-        "relative flex flex-col",
+        "relative flex flex-col items-center justify-end",
         ultRole === "caster"
           ? cn(
               "ult-spotlight-caster",
-              ultPhase === "flash"
-                ? "ult-spotlight-caster--flash"
-                : ultPhase === "impact"
-                  ? "ult-spotlight-caster--impact"
-                  : "ult-spotlight-caster--freeze",
+              ultPhase === "freeze"
+                ? "ult-spotlight-caster--freeze"
+                : ultBodyMotion && ultBodyMotion !== "stay"
+                  ? `ult-caster-body--${ultBodyMotion}`
+                  : ultPhase === "flash"
+                    ? "ult-spotlight-caster--flash"
+                    : "ult-spotlight-caster--impact",
             )
           : ultRole === "target"
             ? "ult-spotlight-target z-[28]"
@@ -1073,308 +1103,249 @@ const UnitCard = memo(function UnitCard({
               ? cn("ult-unit-dimmed z-[10]", ultPhase === "impact" && "ult-unit-dimmed--impact")
               : "z-[10]",
         unit.isBoss
-          ? "w-[82px] min-[420px]:w-[102px] sm:w-[168px] md:w-[190px] lg:w-[214px] [@media(max-height:540px)]:!w-[122px]"
-          : "w-[70px] min-[420px]:w-[82px] sm:w-[132px] md:w-[146px] lg:w-[164px] [@media(max-height:540px)]:!w-[98px]",
+          ? "w-[82px] min-[420px]:w-[96px] sm:w-[144px] md:w-[164px] lg:w-[186px] [@media(max-height:540px)]:!w-[100px] [@media(max-height:420px)]:!w-[90px]"
+          : "w-[68px] min-[420px]:w-[78px] sm:w-[116px] md:w-[132px] lg:w-[148px] [@media(max-height:540px)]:!w-[82px] [@media(max-height:420px)]:!w-[74px]",
       )}
     >
-      <div ref={lungeWrapRef} className="h-full">
+      <div ref={lungeWrapRef} className="w-full h-full flex flex-col items-center justify-end">
         <button
           ref={cardBtnRef}
           type="button"
           onClick={clickable ? onClick : (onInspect && !dead ? () => onInspect(unit) : onClick)}
           disabled={dead || (!clickable && !onInspect)}
-          style={ultRole === "caster" && ultColor ? {
-            boxShadow: ultPhase === "flash"
-              ? `0 0 36px #ffffffd9, 0 0 26px ${ultColor}e6`
-              : `0 0 28px ${ultColor}c4, 0 0 10px #ffffff90`,
-            borderColor: ultPhase === "flash" ? "#ffffff" : ultColor,
-          } : undefined}
           className={cn(
-            "relative rounded-xl border p-1 sm:p-1.5 text-left unit-card w-full h-full flex flex-col justify-between",
-            !isPlayer && (unit.isBoss ? "unit-card-boss" : "unit-card-enemy"),
-            "transition-[transform,opacity,filter] duration-300",
-            RARITY_BG_CLASS[unit.rarity],
-            active && "active-unit-glow ring-2 ring-[#e2b154]/95",
-            !active && statusGlowClass,
-            !dead && dotAuraClass,
-            clickable && !dead && [
-              "cursor-pointer",
-              targetHighlight === "enemy" && "border-[#e05d4e]/90 hover:border-[#f28f84] hover:scale-[1.03] ring-2 ring-[#e05d4e]/75",
-              targetHighlight === "ally" && "border-[#7ab6e8]/90 hover:border-[#a8d0ee] hover:scale-[1.03] ring-2 ring-[#7ab6e8]/75",
-            ],
-            !clickable && onInspect && !dead && isPlayer && "cursor-pointer hover:border-[#e2b154]/75 hover:scale-[1.015]",
-            !clickable && onInspect && !dead && !isPlayer && "cursor-pointer hover:border-[#e05d4e]/75 hover:scale-[1.015]",
+            "octo-unit-btn group relative w-full flex flex-col items-center justify-end p-0 text-center transition-[transform,opacity] duration-200",
+            clickable && !dead && "cursor-pointer hover:scale-[1.05]",
+            !clickable && onInspect && !dead && "cursor-pointer hover:scale-[1.03]",
             dead && "pointer-events-none",
             dead && !dyingHold && "opacity-30 grayscale",
           )}
         >
-          {ultRole === "caster" && (ultPhase === "flash" || ultPhase === "impact") && (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-xl overflow-hidden z-30">
-              <div
-                className="ult-caster-glint-streak absolute -inset-y-4 w-14"
-                style={{
-                  background: `linear-gradient(90deg, transparent, #fffffffa, ${ultColor ?? "#fde047"}b8, transparent)`,
-                }}
-              />
-              <div
-                className="ult-caster-glint-star absolute top-1.5 right-1.5 size-5 rounded-full"
-                style={{
-                  background: `radial-gradient(circle, #ffffff 18%, ${ultColor ?? "#fde047"} 58%, transparent 78%)`,
-                  boxShadow: `0 0 18px #ffffff, 0 0 28px ${ultColor ?? "#fde047"}`,
-                }}
-              />
-            </div>
-          )}
-          <div
-            ref={deathOverlayRef}
-            aria-hidden="true"
-            className="hidden absolute inset-0 rounded-xl pointer-events-none z-20"
-            style={{ background: "transparent" }}
-          />
-          <div
-            ref={vfxOverlayRef}
-            aria-hidden="true"
-            className="hidden absolute inset-0 rounded-xl pointer-events-none z-25"
-          />
-
-          {/* Non-overlapping top crest badges */}
-          <div className="pointer-events-none absolute -top-2 [@media(max-height:540px)]:-top-1.5 inset-x-1 flex items-center justify-between gap-0.5 z-20">
-            <div className="flex items-center gap-0.5">
-              {unit.isBoss && !dead ? (
-                <span className="inline-flex items-center gap-0.5 text-[6.5px] sm:text-[7.5px] font-black bg-gradient-to-r from-[#b91c1c] via-[#dc2626] to-[#d97706] text-amber-50 px-1 sm:px-1.5 py-0.2 rounded-md border border-amber-300/75 shadow-[0_2px_8px_rgba(220,38,38,0.65)]">
-                  <Crown className="size-2 sm:size-2.5 text-amber-200" />BOSS
+          {/* Floating compact overhead HUD (name + HP + energy + turn/status chips) */}
+          <div className="relative z-20 flex flex-col items-center w-full mb-0.5 sm:mb-1 gap-[2px] pointer-events-none">
+            {/* Micro crest badges row */}
+            <div className="flex items-center justify-center gap-0.5 flex-wrap min-h-[12px]">
+              {unit.isBoss && !dead && (
+                <span className="inline-flex items-center gap-0.5 text-[6.5px] sm:text-[7.5px] font-black bg-gradient-to-r from-[#b91c1c] via-[#dc2626] to-[#d97706] text-amber-50 px-1 py-[1px] rounded-[3px] border border-amber-300/80 shadow">
+                  <Crown className="size-2 text-amber-200" />BOSS
                 </span>
-              ) : !active && !dead && turnOrderIndex !== undefined && turnOrderIndex > 0 ? (
+              )}
+              {active && !dead && (
+                <span className="text-[6.5px] sm:text-[7.5px] font-black bg-gradient-to-r from-[#fde047] via-[#f59e0b] to-[#fde047] text-[#1a1206] px-1 py-[1px] rounded-[3px] border border-amber-100/85 font-combat-title tracking-wide whitespace-nowrap shadow">
+                  ▼ LƯỢT
+                </span>
+              )}
+              {!active && !unit.isBoss && !dead && turnOrderIndex !== undefined && turnOrderIndex > 0 && (
                 <span className={cn(
-                  "min-w-[14px] h-[14px] sm:min-w-[16px] sm:h-[16px] [@media(max-height:540px)]:!min-w-[12px] [@media(max-height:540px)]:!h-[12px] flex items-center justify-center",
-                  "text-[7px] sm:text-[8.5px] [@media(max-height:540px)]:!text-[6.5px] font-bold font-combat-num rounded-md border px-0.5 sm:px-1 shadow-sm",
+                  "min-w-[14px] h-[13px] flex items-center justify-center text-[6.5px] sm:text-[7.5px] font-bold font-combat-num rounded-[3px] border px-0.5 shadow",
                   isPlayer
-                    ? "bg-[#1a5f94] border-sky-300/80 text-sky-50"
-                    : "bg-[#9e2632] border-rose-300/70 text-rose-50",
+                    ? "bg-[#1a5f94]/95 border-sky-300/80 text-sky-50"
+                    : "bg-[#9e2632]/95 border-rose-300/75 text-rose-50",
                 )}>
                   #{turnOrderIndex}
                 </span>
-              ) : null}
-            </div>
-
-            {active && (
-              <span className="text-[6.5px] sm:text-[7.5px] font-black bg-gradient-to-r from-[#fde047] via-[#f59e0b] to-[#fde047] text-slate-950 px-1.5 sm:px-2 py-0.2 rounded-md border border-amber-100/80 font-combat-title tracking-wide whitespace-nowrap shadow-sm">
-                ▶ LƯỢT
-              </span>
-            )}
-
-            <div className="flex items-center gap-0.5">
-              {unit.isResting && !dead && (
-                <span className="hidden sm:inline-flex [@media(max-height:540px)]:!hidden text-[6.5px] bg-emerald-800/95 border border-emerald-400/50 text-emerald-100 px-1 py-0.2 rounded-md shadow-sm">
-                  💤
+              )}
+              {isLockedTarget && !dead && (
+                <span
+                  title={
+                    lockReason === "taunt"
+                      ? "Đang bị Khiêu Khích khóa vào mục tiêu này"
+                      : lockReason === "duel"
+                        ? "Đang bị ép Đấu Tay Đôi"
+                        : "Mục tiêu đang bị ghim"
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-0.5 text-[6px] sm:text-[7px] font-black px-1 py-[1px] rounded-[3px] border shadow whitespace-nowrap",
+                    lockReason === "taunt"
+                      ? "bg-amber-600/95 border-amber-200/80 text-amber-50"
+                      : lockReason === "duel"
+                        ? "bg-purple-700/95 border-purple-200/80 text-purple-50"
+                        : "bg-[#9e2632]/95 border-rose-200/80 text-rose-50",
+                  )}
+                >
+                  <Target className="size-2" />
+                  <span className="hidden sm:inline">{lockReason === "duel" ? "1v1" : lockReason === "taunt" ? "KHIÊU" : "GHIM"}</span>
+                </span>
+              )}
+              {unit.flankExposed && unit.row === "back" && !dead && (
+                <span className="text-[6px] sm:text-[7px] font-bold bg-amber-900/95 border border-amber-300/75 text-amber-100 px-1 py-[1px] rounded-[3px] shadow">
+                  !HỞ
                 </span>
               )}
               {isUltReady && !dead && !unit.isDummy && (
-                <span className="text-[7px] sm:text-[8.5px] bg-gradient-to-r from-[#c79a4b] via-[#e2b154] to-[#f8de7e] text-[#14110b] px-1 sm:px-1.5 py-0.2 rounded-md border border-[#f8de7e]/85 font-black shadow-[0_2px_10px_rgba(226,177,84,0.55)]">
-                  ★CUỐI
+                <span className="text-[6.5px] sm:text-[7.5px] bg-gradient-to-r from-[#c79a4b] via-[#e2b154] to-[#f8de7e] text-[#14110b] px-1 py-[1px] rounded-[3px] border border-[#f8de7e]/90 font-black shadow">
+                  ★
                 </span>
               )}
             </div>
-          </div>
 
-          {/* Ornate Engraved Hero Nameplate Ribbon */}
-          <div className={cn(
-            "unit-nameplate relative flex items-center justify-between gap-1 rounded-md px-1 sm:px-1.5 py-0.5 mt-0.5 mb-1 [@media(max-height:540px)]:mt-0 [@media(max-height:540px)]:mb-0.5 overflow-hidden",
-            unit.isBoss
-              ? "unit-nameplate--boss"
-              : isPlayer
-                ? "unit-nameplate--ally"
-                : "unit-nameplate--enemy",
-            active && "unit-nameplate--active",
-          )}>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "w-[2.5px] self-stretch rounded-full shrink-0",
-                unit.isBoss ? "bg-amber-300" : isPlayer ? "bg-sky-300" : "bg-rose-400",
-              )}
-            />
-            <p className={cn(
-              "font-combat-title text-[8.5px] sm:text-[10.5px] [@media(max-height:540px)]:!text-[8.5px] font-extrabold leading-tight truncate flex-1 min-w-0",
-              RARITY_TEXT_CLASS[unit.rarity],
+            {/* Compact floating HP / Name / Energy plate */}
+            <div className={cn(
+              "octo-unit-hud rounded-[4px] px-1 py-[2px] w-[94%] sm:w-[90%] max-w-[132px]",
+              unit.isBoss ? "octo-unit-hud--boss" : !isPlayer && "octo-unit-hud--enemy",
+              active && "octo-unit-hud--active",
             )}>
-              {unit.name}
-            </p>
-            <span className={cn(
-              "hidden sm:inline-flex [@media(max-height:540px)]:!hidden text-[6.5px] px-1 py-0.2 rounded font-bold tracking-wider shrink-0 border",
-              unit.row === "front"
-                ? "text-amber-200 border-amber-400/45 bg-amber-500/15"
-                : "text-sky-200 border-sky-400/45 bg-sky-500/15",
-            )}>
-              {unit.row === "front" ? "TRC" : "SAU"}
-            </span>
-          </div>
-
-          {/* Body: For Dummies (no avatar) show compact stats strip; for Heroes show Portrait + Stats */}
-          {unit.isDummy ? (
-            <div className="rounded-md border border-white/10 bg-[#0d1220]/75 px-1.5 py-1 mb-1 [@media(max-height:540px)]:mb-0.5 space-y-0.5">
-              <div className="flex items-center justify-between gap-1 text-[8px] sm:text-[9.5px] font-combat-num tabular-nums text-slate-200 leading-none">
-                <span>Giáp {unit.stats.def.toLocaleString()}</span>
-                <span className="text-[#7ab6e8]">Kháng {unit.stats.res.toLocaleString()}</span>
-              </div>
-              <div className="flex items-center justify-between gap-1 text-[7px] sm:text-[8px] leading-none pt-0.5">
-                <span className={unit.dummyAutoHeal ? "text-emerald-300 font-semibold" : "text-slate-400"}>
-                  {unit.dummyAutoHeal ? "Tự hồi HP" : "Không tự hồi"}
-                </span>
-                <span className="font-combat-num tabular-nums text-slate-300">{Math.round(hpPct)}%</span>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1 sm:gap-1.5 [@media(max-height:540px)]:gap-1 mb-1 [@media(max-height:540px)]:mb-0.5">
-              <div className="relative shrink-0">
-                <div className={cn(
-                  "unit-card-avatar unit-avatar-socket rounded-lg border-2 bg-[#0f121d] flex-shrink-0 overflow-hidden grid place-items-center relative",
-                  unit.isBoss ? "size-8 sm:size-11 border-amber-300/80" : "size-7 sm:size-9",
-                  RARITY_BG_CLASS[unit.rarity],
-                  active && "ring-1 ring-amber-300",
-                  ultRole === "caster" && ultPhase === "flash" && "ult-avatar-slam",
+              <div className="flex items-center justify-between gap-1 leading-none mb-[2px]">
+                <p className={cn(
+                  "font-combat-title text-[7.5px] sm:text-[9px] [@media(max-height:540px)]:!text-[7.5px] font-extrabold truncate flex-1 text-left [text-shadow:0_1px_2px_rgba(0,0,0,0.95)]",
+                  RARITY_TEXT_CLASS[unit.rarity],
                 )}>
-                  {avatarSrc && !unitImgError ? (
-                    <img
-                      src={avatarSrc}
-                      alt={unit.name}
-                      referrerPolicy="no-referrer"
-                      onError={() => setUnitImgError(true)}
-                      className={getHeroAvatarImgClass(unit.templateId)}
-                    />
-                  ) : (
-                    <Icon className={cn("size-3.5 sm:size-4", RARITY_TEXT_CLASS[unit.rarity])} />
-                  )}
-                </div>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "unit-role-seal absolute -bottom-0.5 -right-0.5 size-3.5 sm:size-4 rounded-full border grid place-items-center",
-                    unit.isBoss
-                      ? "bg-[#3a1219] border-amber-300/80 text-amber-200"
-                      : isPlayer
-                        ? "bg-[#142236] border-sky-300/70 text-sky-200"
-                        : "bg-[#2c151d] border-rose-300/70 text-rose-200",
-                  )}
-                >
-                  <Icon className="size-2 sm:size-2.5" />
+                  {unit.name.split(" ")[0]}
+                </p>
+                <span className="hidden sm:inline [@media(max-height:540px)]:!hidden text-[7px] font-combat-num text-[#f2e8d0]/85 tabular-nums shrink-0">
+                  {fmtShortNum(unit.hp)}
                 </span>
               </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="hidden sm:flex [@media(max-height:540px)]:!hidden items-center justify-between gap-1">
-                  <p className="text-[9px] font-semibold text-slate-200/90 leading-none truncate">
-                    {ROLE_LABEL[unit.role] || unit.role}
-                  </p>
-                  <span className="text-[8.5px] font-bold text-amber-200/90 bg-[#121625]/90 border border-[#c79a4b]/30 rounded px-1 py-0.2 font-combat-num leading-none shrink-0">
-                    Cấp {unit.level}
-                  </span>
+              <MobaHpBar
+                unitUid={unit.uid}
+                hp={unit.hp}
+                hpMax={unit.hpMax}
+                shieldHp={shieldHp}
+                isPlayer={!!isPlayer}
+                isBoss={!!unit.isBoss}
+              />
+              {!unit.isDummy && (
+                <div className="mt-[2px] h-[2.5px] sm:h-[3px] bg-[#0b0907]/95 rounded-full overflow-hidden">
+                  <div
+                    className={cn("h-full rounded-full transition-[width] duration-200", isUltReady ? "energy-bar-fill" : "bg-[#7ab6e8]/85")}
+                    style={{ width: `${energyPct}%` }}
+                  />
                 </div>
-                <div className="flex sm:hidden [@media(max-height:540px)]:!flex items-center justify-between text-[8px] font-combat-num text-slate-200 leading-none">
-                  <span className="truncate font-semibold">{fmtShortNum(unit.hp)}</span>
-                  {shieldHp > 0 && <span className="text-sky-300 font-bold">🛡</span>}
-                </div>
-                <div className="hidden sm:flex [@media(max-height:540px)]:!hidden items-center justify-between text-[8.5px] font-combat-num text-slate-300/90 leading-none mt-1">
-                  <span>{Math.round(hpPct)}% HP</span>
-                  <span className={cn("font-bold", isUltReady ? "text-[#f8de7e]" : "text-[#7ab6e8]/90")}>
-                    ⚡{unit.energy}
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* HP + LoL Delayed Yellow Damage Trail + Segments + Shield Bar */}
-          <div className="unit-hp-wrap mb-0.5 sm:mb-1 [@media(max-height:760px)]:!mb-0.5">
-            <MobaHpBar
-              unitUid={unit.uid}
-              hp={unit.hp}
-              hpMax={unit.hpMax}
-              shieldHp={shieldHp}
-              isPlayer={!!isPlayer}
-              isBoss={!!unit.isBoss}
-              className="mb-0.5 [@media(max-height:760px)]:!mb-0"
-            />
-            <div className="hidden sm:flex [@media(max-height:540px)]:!hidden items-center justify-between text-[8.5px] font-combat-num tabular-nums text-slate-200/90 leading-none">
-              <span>{unit.hp.toLocaleString()}/{unit.hpMax.toLocaleString()}</span>
-              {shieldHp > 0 && (
-                <span className="text-sky-300 font-bold">🛡{shieldHp.toLocaleString()}</span>
               )}
             </div>
-          </div>
 
-          {/* Dummies show Total Damage Taken on their info frame; Heroes show Energy bar */}
-          {unit.isDummy ? (
-            <div className="rounded-md border border-amber-400/35 bg-slate-950/85 px-1.5 py-0.5 sm:py-1 flex items-center justify-between gap-1 text-[8px] sm:text-[9.5px] font-combat-num tabular-nums mb-0.5">
-              <span className="text-amber-200/85 truncate">Tổng ST</span>
-              <span className="font-bold text-amber-300 shrink-0">{(unit.damageTakenTotal ?? 0).toLocaleString()}</span>
-            </div>
-          ) : (
-            <div className="unit-energy-wrap mb-0.5 sm:mb-1 [@media(max-height:760px)]:!mb-0.5">
-              <div className="h-1 bg-slate-950/95 border border-[#7ab6e8]/30 rounded-full overflow-hidden">
-                <div className={cn("h-full rounded-full transition-[width] duration-200", isUltReady ? "energy-bar-fill" : "bg-[#7ab6e8]/80")} style={{ width: `${energyPct}%` }} />
-              </div>
-            </div>
-          )}
-
-          {/* Status badges (<span role="button"> — never nested <button>) */}
-          {visibleStatuses.length > 0 && (
-            <div className="relative z-10 flex flex-wrap gap-0.5 items-center">
-              {visibleStatuses.slice(0, 2).map((s) => (
-                <span
-                  key={s.id}
-                  role="button"
-                  tabIndex={clickable ? -1 : 0}
-                  title={`${s.name} (${s.turns < 9990 ? s.turns + "t" : "∞"}) — Bấm để xem`}
-                  onClick={(e) => {
-                    if (clickable) return
-                    e.stopPropagation()
-                    onStatusClick?.({ kind: s.kind, name: s.name, value: s.value, turns: s.turns })
-                  }}
-                  onKeyDown={(e) => {
-                    if (clickable) return
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault()
+            {/* Compact status icons row */}
+            {visibleStatuses.length > 0 && (
+              <div className="pointer-events-auto flex flex-wrap justify-center gap-0.5">
+                {visibleStatuses.slice(0, 3).map((s) => (
+                  <span
+                    key={s.id}
+                    role="button"
+                    tabIndex={clickable ? -1 : 0}
+                    title={`${s.name} (${s.turns < 9990 ? s.turns + "t" : "∞"}) — Bấm để xem`}
+                    onClick={(e) => {
+                      if (clickable) return
                       e.stopPropagation()
                       onStatusClick?.({ kind: s.kind, name: s.name, value: s.value, turns: s.turns })
-                    }
-                  }}
-                  className={cn("inline-flex items-center text-[6.5px] sm:text-[7px] [@media(max-height:540px)]:!text-[6.5px] px-0.5 sm:px-1 [@media(max-height:540px)]:!px-0.5 rounded border cursor-pointer hover:scale-105 transition-transform leading-tight", STATUS_COLOR[s.kind] || "bg-muted border-muted-foreground/30 text-muted-foreground")}
-                >
-                  <span>{STATUS_ICON[s.kind]}</span>
-                  <span className="hidden sm:inline [@media(max-height:540px)]:!hidden ml-0.5">{s.name.slice(0, 4)}</span>
-                </span>
-              ))}
-              {visibleStatuses.length > 2 && (
-                <span className="text-[6.5px] sm:text-[7px] text-slate-400 font-combat-num">+{visibleStatuses.length - 2}</span>
-              )}
-            </div>
-          )}
-
-          {/* Equipment mini icons (desktop/tablet) */}
-          {Object.values(unit.equipment).filter(Boolean).length > 0 && (
-            <div className="unit-equip-row hidden sm:flex [@media(max-height:540px)]:!hidden flex-wrap gap-0.5 mt-1 [@media(max-height:760px)]:mt-0.5">
-              {(["weapon", "armor", "trinket"] as const).map(slot => {
-                const itemId = unit.equipment[slot]
-                if (!itemId) return null
-                const item = ITEMS_BY_ID[itemId]
-                if (!item) return null
-                const slotIcon = slot === "weapon" ? "⚔" : slot === "armor" ? "🛡" : "💍"
-                const rarityColors: Record<string, string> = {
-                  common: "text-gray-400", rare: "text-blue-400", epic: "text-purple-400",
-                  legendary: "text-yellow-400", mythic: "text-red-400", celestial: "text-cyan-400",
-                  transcendent: "text-pink-400", divine: "text-amber-300", primordial: "text-rose-500",
-                }
-                return (
-                  <span key={slot}
-                    title={`${item.name}\n${item.description}${item.passive ? `\n✦ ${item.passive.description}` : ""}`}
-                    className={cn("text-[8px] px-1 rounded border border-current/30 bg-current/5 cursor-help", rarityColors[item.rarity] || "text-gray-400")}>
-                    {slotIcon}
+                    }}
+                    onKeyDown={(e) => {
+                      if (clickable) return
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        onStatusClick?.({ kind: s.kind, name: s.name, value: s.value, turns: s.turns })
+                      }
+                    }}
+                    className={cn("inline-flex items-center text-[6.5px] sm:text-[7.5px] px-0.5 rounded-[3px] border cursor-pointer hover:scale-110 transition-transform leading-tight shadow", STATUS_COLOR[s.kind] || "bg-muted border-muted-foreground/30 text-muted-foreground")}
+                  >
+                    <span>{STATUS_ICON[s.kind]}</span>
                   </span>
-                )
-              })}
-            </div>
-          )}
+                ))}
+                {visibleStatuses.length > 3 && (
+                  <span className="text-[6.5px] text-[#f5eedc] font-combat-num bg-black/70 px-0.5 rounded">+{visibleStatuses.length - 3}</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Full-body Octopath 2.5D sprite stage zone */}
+          <div
+            className={cn(
+              "relative flex items-end justify-center w-full",
+              unit.isBoss
+                ? "h-[68px] min-[420px]:h-[80px] sm:h-[112px] md:h-[130px] lg:h-[146px] [@media(max-height:540px)]:!h-[74px] [@media(max-height:420px)]:!h-[66px]"
+                : "h-[54px] min-[420px]:h-[64px] sm:h-[88px] md:h-[104px] lg:h-[118px] [@media(max-height:540px)]:!h-[60px] [@media(max-height:420px)]:!h-[54px]",
+            )}
+          >
+            {/* Diegetic floor ring & elliptical contact shadow */}
+            <span
+              aria-hidden="true"
+              className="octo-sprite-shadow pointer-events-none absolute bottom-0 left-1/2 h-3 sm:h-4 w-[76%] -translate-x-1/2 rounded-full"
+            />
+            {!dead && (active || isLockedTarget || (clickable && targetHighlight === "ally") || unit.isBoss) && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "octo-floor-ring absolute -bottom-1 sm:-bottom-1.5 left-1/2 h-6 sm:h-9 w-[92%] -translate-x-1/2",
+                  active
+                    ? "octo-floor-ring--active"
+                    : isLockedTarget
+                      ? "octo-floor-ring--locked"
+                      : clickable && targetHighlight === "ally"
+                        ? "octo-floor-ring--ally"
+                        : "octo-floor-ring--boss",
+                )}
+              />
+            )}
+
+            {/* Ultimate charge glow behind sprite (zero boxy frame!) */}
+            {ultRole === "caster" && ultPhase === "freeze" && (
+              <div
+                aria-hidden="true"
+                className="ult-charge-core pointer-events-none absolute inset-0 rounded-full z-0"
+                style={{
+                  background: `radial-gradient(circle at 50% 60%, #ffffff85 0%, ${ultColor ?? "#fde047"}60 40%, transparent 72%)`,
+                }}
+              />
+            )}
+            {ultRole === "caster" && (ultPhase === "flash" || ultPhase === "impact") && (
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+                <div
+                  className="ult-caster-glint-star size-7 sm:size-10 rounded-full"
+                  style={{
+                    background: `radial-gradient(circle, #ffffff 20%, ${ultColor ?? "#fde047"} 58%, transparent 78%)`,
+                    boxShadow: `0 0 22px #ffffff, 0 0 34px ${ultColor ?? "#fde047"}`,
+                  }}
+                />
+              </div>
+            )}
+
+            <div
+              ref={deathOverlayRef}
+              aria-hidden="true"
+              className="hidden absolute inset-0 rounded-full pointer-events-none z-20"
+              style={{ background: "transparent" }}
+            />
+            <div
+              ref={vfxOverlayRef}
+              aria-hidden="true"
+              className="hidden absolute inset-0 rounded-full pointer-events-none z-25"
+            />
+
+            {unit.isDummy ? (
+              <div className="relative z-10 flex flex-col items-center justify-end pb-1">
+                <div className="rounded-lg border border-amber-400/55 bg-[#1b1510]/92 px-2 py-1 text-center shadow-lg">
+                  <Target className="size-6 sm:size-8 text-amber-300 mx-auto" />
+                  <span className="block text-[7.5px] sm:text-[8.5px] font-combat-num text-amber-200 font-bold tabular-nums mt-0.5">
+                    {(unit.damageTakenTotal ?? 0).toLocaleString()} ST
+                  </span>
+                </div>
+              </div>
+            ) : avatarSrc && !unitImgError ? (
+              <img decoding="async"
+                src={avatarSrc}
+                alt={unit.name}
+                referrerPolicy="no-referrer"
+                onError={() => setUnitImgError(true)}
+                style={{ animationDelay: idleDelay }}
+                className={spriteImgClass}
+              />
+            ) : (
+              <Icon className={cn("relative z-10 size-8 sm:size-11 mb-2", RARITY_TEXT_CLASS[unit.rarity])} />
+            )}
+
+            {/* Status aura glow beneath body */}
+            {!dead && (statusGlowClass || dotAuraClass) && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none absolute inset-x-1 bottom-0 top-3 rounded-full opacity-35 mix-blend-screen",
+                  statusGlowClass,
+                  dotAuraClass,
+                )}
+              />
+            )}
+          </div>
         </button>
       </div>
     </div>
@@ -1405,7 +1376,7 @@ const SkillButton = memo(function SkillButton({ skill, index, unit, selected, no
     <Button
       variant={selected ? "default" : isUlt ? "outline" : "secondary"}
       className={cn(
-        "skill-btn h-auto py-1 px-1.5 sm:py-1.5 sm:px-2.5 [@media(max-height:540px)]:!py-1 [@media(max-height:540px)]:!px-2 flex flex-col items-start gap-0.5 relative overflow-hidden text-left rounded-xl",
+        "skill-btn h-auto min-h-[40px] sm:min-h-[60px] [@media(max-height:540px)]:!min-h-[38px] py-1 px-1.5 sm:py-1.5 sm:px-2.5 [@media(max-height:540px)]:!py-1 [@media(max-height:540px)]:!px-1.5 flex flex-col justify-center items-start gap-0.5 relative overflow-hidden text-left rounded-lg sm:rounded-xl",
         isUlt && "skill-btn-ult",
         ultReadyVisual && "skill-btn-ult-ready border-[#e2b154]",
         selected && "!border-amber-300 ring-2 ring-amber-400/80 scale-[1.02]",
@@ -1416,16 +1387,16 @@ const SkillButton = memo(function SkillButton({ skill, index, unit, selected, no
       onClick={handleClick}
     >
       {isUlt && (
-        <div className="absolute bottom-0 left-0 h-1 rounded-b transition-all duration-500"
+        <div className="absolute bottom-0 left-0 h-0.5 sm:h-1 rounded-b transition-all duration-500"
           style={{ width: `${noCooldown ? 100 : unit.energy}%`, background: ultReadyVisual ? "#f8de7e" : "#7ab6e8" }} />
       )}
       {selected && <div className="absolute inset-0 bg-amber-400/10 pointer-events-none rounded-xl" />}
       <div className="flex items-center gap-1 sm:gap-2 w-full">
-        <SkillEmblem skill={skill} size="sm" className="!size-5 sm:!size-7 [@media(max-height:540px)]:!size-5 rounded-md sm:rounded-lg shrink-0" />
+        <SkillEmblem skill={skill} size="sm" className="!size-4 sm:!size-7 [@media(max-height:540px)]:!size-4 rounded sm:rounded-lg shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-0.5 sm:gap-1 w-full">
             {isUlt && <Star className="size-2.5 sm:size-3 text-[#f8de7e] shrink-0" />}
-            <span className={cn("font-combat-title text-[10px] sm:text-[11px] font-bold truncate", isUlt ? "text-[#f8de7e]" : "text-slate-100")}>{skill.name}</span>
+            <span className={cn("font-combat-title text-[9.5px] sm:text-[11px] [@media(max-height:540px)]:!text-[9.5px] font-bold truncate", isUlt ? "text-[#f8de7e]" : "text-slate-100")}>{skill.name}</span>
             {dmgType && (
               <span className={cn(
                 "ml-auto hidden sm:inline [@media(max-height:540px)]:!hidden text-[9px] font-bold shrink-0",
@@ -1436,14 +1407,14 @@ const SkillButton = memo(function SkillButton({ skill, index, unit, selected, no
             )}
             {isAOE && <span className={cn(dmgType ? "ml-1" : "ml-auto", "hidden sm:inline [@media(max-height:540px)]:!hidden text-[8.5px] font-bold bg-[#7ab6e8]/18 text-[#9cd0f5] border border-[#7ab6e8]/35 px-1 rounded shrink-0")}>Toàn bộ</span>}
           </div>
-          <span className={cn("text-[9px] sm:text-[10px] font-combat-num block leading-none mt-0.5 truncate", canCast ? (noCooldown ? "text-[#f8de7e]" : "text-emerald-300") : "text-slate-400")}>
+          <span className={cn("text-[8.5px] sm:text-[10px] [@media(max-height:540px)]:!text-[8px] font-combat-num block leading-none mt-0.5 truncate", canCast ? (noCooldown ? "text-[#f8de7e]" : "text-emerald-300") : "text-slate-400")}>
             {noCooldown
               ? (isUlt ? "★ ∞ SẴN SÀNG" : "∞ Sẵn sàng")
               : cd > 0 ? `⏳ ${cd} lượt` : isUlt ? (unit.energy >= 100 ? "★ SẴN SÀNG" : `⚡ ${unit.energy}/100`) : "✓ Sẵn sàng"}
           </span>
         </div>
       </div>
-      <span className="hidden md:line-clamp-1 [@media(max-height:540px)]:!hidden text-[10px] text-slate-300/85 text-left leading-snug">{skill.description}</span>
+      <span className="hidden md:line-clamp-1 [@media(max-height:540px)]:!hidden text-[10px] text-slate-300/85 text-left leading-normal w-full">{skill.description}</span>
     </Button>
   )
 })
@@ -1457,25 +1428,25 @@ const ActiveHeroMiniBadge = memo(function ActiveHeroMiniBadge({ unit }: { unit: 
   } : null)
   const hpPct = unit.hpMax > 0 ? Math.max(0, Math.min(100, (unit.hp / unit.hpMax) * 100)) : 0
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+    <div className="flex items-center gap-1 sm:gap-2 min-w-0">
       {!unit.isDummy && (
-        <div className={cn("unit-avatar-socket size-7 sm:size-8 rounded-lg border-2 overflow-hidden shrink-0 grid place-items-center bg-[#0f121d]", RARITY_BG_CLASS[unit.rarity])}>
+        <div className="size-6 sm:size-9 [@media(max-height:540px)]:!size-6 rounded-md border border-[#ceac6c]/45 overflow-hidden shrink-0 grid place-items-center bg-[#14100d]/95 p-[1px]">
           {avatarSrc
-            ? <img src={avatarSrc} alt={unit.name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(unit.templateId)} />
-            : <Icon className={cn("size-3.5 sm:size-4", RARITY_TEXT_CLASS[unit.rarity])} />
+            ? <img decoding="async" src={avatarSrc} alt={unit.name} referrerPolicy="no-referrer" className={cn(getHeroAvatarImgClass(unit.templateId), unit.side === "enemy" && "-scale-x-100")} />
+            : <Icon className={cn("size-3 sm:size-4", RARITY_TEXT_CLASS[unit.rarity])} />
           }
         </div>
       )}
       <div className="min-w-0">
         <div className="flex items-center gap-1">
-          <span className={cn("font-combat-title text-[11px] sm:text-xs font-bold truncate", RARITY_TEXT_CLASS[unit.rarity])}>
+          <span className={cn("font-combat-title text-[10px] sm:text-xs [@media(max-height:540px)]:!text-[10px] font-bold truncate", RARITY_TEXT_CLASS[unit.rarity])}>
             {unit.name}
           </span>
-          <span className="hidden sm:inline text-[9.5px] px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 shrink-0">
+          <span className="hidden sm:inline [@media(max-height:540px)]:!hidden text-[9.5px] px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 shrink-0">
             {ROLE_LABEL[unit.role] || unit.role}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[9.5px] sm:text-[10px] font-combat-num text-slate-300 leading-none mt-0.5">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-[8.5px] sm:text-[10px] [@media(max-height:540px)]:!text-[8.5px] font-combat-num text-slate-300 leading-none mt-0.5">
           <span>❤ {fmtShortNum(unit.hp)} ({Math.round(hpPct)}%)</span>
           <span className="text-[#7ab6e8]">⚡ {unit.energy}/{unit.energyMax}</span>
         </div>
@@ -1486,14 +1457,16 @@ const ActiveHeroMiniBadge = memo(function ActiveHeroMiniBadge({ unit }: { unit: 
 
 // ── Action Panel (Tactical Command Dock) ─────────────────────────────────────
 const ActionPanel = memo(function ActionPanel({
-  activeUnit, selectedSkill, setSelectedSkill, selectedPotionUid, setSelectedPotionUid, fireAOEorSelf, awaiting, onSkipTurn, onChangeRow, combat,
+  activeUnit, lockedTarget, selectedSkill, setSelectedSkill, selectedPotionUid, setSelectedPotionUid, fireSkillAuto, onBasicAttack, awaiting, onSkipTurn, onChangeRow, combat,
 }: {
   activeUnit: BattleUnit | undefined
-  selectedSkill: 0 | 1 | 2 | "basic" | "potion" | null
-  setSelectedSkill: (v: 0 | 1 | 2 | "basic" | "potion" | null) => void
+  lockedTarget: BattleUnit | null
+  selectedSkill: 0 | 1 | 2 | "potion" | null
+  setSelectedSkill: (v: 0 | 1 | 2 | "potion" | null) => void
   selectedPotionUid: string | null
   setSelectedPotionUid: (v: string | null) => void
-  fireAOEorSelf: (idx: 0 | 1 | 2) => void
+  fireSkillAuto: (idx: 0 | 1 | 2) => void
+  onBasicAttack: () => void
   awaiting: boolean
   onSkipTurn: () => void
   onChangeRow: (unitUid: string) => void
@@ -1514,29 +1487,36 @@ const ActionPanel = memo(function ActionPanel({
   if (!activeUnit) return null
   const isPlayerTurn = activeUnit.side === "player" && awaiting
 
-  const requiresTarget = (sk: Skill) => sk.targeting === "enemy" || sk.targeting === "ally"
+  // Only ally-targeting skills require clicking an ally card; enemy attacks always hit the locked target automatically.
+  const requiresAllyTarget = (sk: Skill) => sk.targeting === "ally"
 
   const handleSkillClick = (idx: 0 | 1 | 2) => {
     const sk = activeUnit.skills[idx]
     if (!sk) return
     playSound("ui_click")
-    if (requiresTarget(sk)) { setSelectedSkill(selectedSkill === idx ? null : idx) }
-    else { fireAOEorSelf(idx) }
+    if (requiresAllyTarget(sk)) { setSelectedSkill(selectedSkill === idx ? null : idx) }
+    else { fireSkillAuto(idx) }
   }
 
   const targetHint = (() => {
-    if (selectedSkill === "basic") return "⚔ Chọn 1 kẻ địch để tấn công..."
     if (selectedSkill === "potion" && selectedPotionUid) return "🧪 Chọn 1 đồng minh để dùng thuốc..."
     if (typeof selectedSkill === "number") {
       const sk = activeUnit.skills[selectedSkill]
-      if (!sk) return null
-      return sk.targeting === "ally" ? `💙 Chọn đồng minh để dùng "${sk.name}"...` : `🎯 Chọn kẻ địch để dùng "${sk.name}"...`
+      if (sk?.targeting === "ally") return `💙 Chọn đồng minh để dùng "${sk.name}"...`
     }
     return null
   })()
 
+  const lockedLabel = lockedTarget
+    ? activeUnit.overrideReason === "taunt"
+      ? `Khiêu khích: ${lockedTarget.name}`
+      : activeUnit.overrideReason === "duel"
+        ? `Tay đôi: ${lockedTarget.name}`
+        : `Ghim: ${lockedTarget.name}`
+    : null
+
   return (
-    <div className="combat-action-dock rounded-xl sm:rounded-2xl border border-[#c79a4b]/35 p-1.5 sm:p-2.5 space-y-1 sm:space-y-1.5 [@media(max-height:540px)]:!space-y-1">
+    <div className="combat-action-dock rounded-lg sm:rounded-2xl border border-[#c79a4b]/35 p-1 sm:p-2.5 space-y-1 sm:space-y-1.5 [@media(max-height:540px)]:!space-y-0.5">
       <div className="flex items-center justify-between gap-2">
         <ActiveHeroMiniBadge unit={activeUnit} />
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1544,6 +1524,22 @@ const ActionPanel = memo(function ActionPanel({
             <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-combat-title text-rose-300 bg-rose-500/15 border border-rose-500/30 rounded-lg px-2 py-0.5 sm:py-1">
               <Sparkles className="size-3 animate-spin" />
               Lượt địch...
+            </span>
+          )}
+          {isPlayerTurn && !targetHint && lockedLabel && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 text-[9.5px] sm:text-[11px] rounded-lg px-2 py-0.5 sm:py-1 max-w-[165px] sm:max-w-[230px] border font-semibold truncate",
+                activeUnit.overrideReason === "taunt"
+                  ? "bg-amber-500/15 border-amber-400/45 text-amber-200"
+                  : activeUnit.overrideReason === "duel"
+                    ? "bg-purple-500/15 border-purple-400/45 text-purple-200"
+                    : "bg-rose-500/15 border-rose-400/40 text-rose-200",
+              )}
+              title="Mục tiêu tự động bị khóa theo cơ chế Ghim Mục Tiêu"
+            >
+              <Target className="size-3 shrink-0" />
+              <span className="truncate">{lockedLabel}</span>
             </span>
           )}
           {isPlayerTurn && targetHint && (
@@ -1572,22 +1568,29 @@ const ActionPanel = memo(function ActionPanel({
 
           <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
             <Button variant="outline" size="sm"
-              className={cn("gap-1 text-[11px] sm:text-xs h-9 [@media(max-height:540px)]:h-[34px] px-1.5 font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90 hover:border-amber-400/70 hover:text-amber-200", selectedSkill === "basic" && "border-amber-300 bg-amber-500/20 text-amber-100 ring-1 ring-amber-400/50",
+              className={cn("gap-0.5 sm:gap-1 text-[10px] sm:text-xs [@media(max-height:540px)]:!text-[10px] h-7 sm:h-9 [@media(max-height:540px)]:!h-[26px] px-1 sm:px-1.5 font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90 hover:border-amber-400/70 hover:text-amber-200",
                 activeUnit.isResting && activeUnit.range === "melee" && "opacity-40 cursor-not-allowed")}
-              title={activeUnit.isResting && activeUnit.range === "melee" ? "Đang nghỉ ngơi — không thể tấn công thường" : undefined}
+              disabled={activeUnit.isResting && activeUnit.range === "melee"}
+              title={
+                activeUnit.isResting && activeUnit.range === "melee"
+                  ? "Đang nghỉ ngơi — không thể tấn công thường"
+                  : lockedTarget
+                    ? `Tấn công ${lockedTarget.name}`
+                    : "Đánh thường vào mục tiêu đang ghim"
+              }
               onClick={() => {
                 if (activeUnit.isResting && activeUnit.range === "melee") return
                 playSound("ui_click")
-                setSelectedSkill(selectedSkill === "basic" ? null : "basic")
+                onBasicAttack()
               }}>
               {(activeUnit.role === "mage" || activeUnit.role === "support")
-                ? <Sparkles className="size-3 sm:size-3.5 text-purple-400" />
-                : <Swords className="size-3 sm:size-3.5 text-red-400" />}
+                ? <Sparkles className="size-3 sm:size-3.5 text-purple-400 shrink-0" />
+                : <Swords className="size-3 sm:size-3.5 text-red-400 shrink-0" />}
               Đánh
             </Button>
             <Button variant="outline" size="sm"
               className={cn(
-                "gap-1 text-[11px] sm:text-xs h-9 [@media(max-height:540px)]:h-[34px] px-1 font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90",
+                "gap-0.5 sm:gap-1 text-[10px] sm:text-xs [@media(max-height:540px)]:!text-[10px] h-7 sm:h-9 [@media(max-height:540px)]:!h-[26px] px-1 font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90",
                 activeUnit.row === "back"
                   ? "border-emerald-500/60 text-emerald-300 hover:bg-emerald-500/15"
                   : "hover:border-sky-400/60 hover:text-sky-200",
@@ -1603,18 +1606,18 @@ const ActionPanel = memo(function ActionPanel({
               }
             </Button>
             <Button variant="outline" size="sm"
-              className={cn("gap-1 text-[11px] sm:text-xs h-9 [@media(max-height:540px)]:h-[34px] px-1.5 font-combat-num font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90 hover:border-emerald-400/60", showPotionPicker && "border-amber-300 bg-amber-500/20 text-amber-100",
+              className={cn("gap-0.5 sm:gap-1 text-[10px] sm:text-xs [@media(max-height:540px)]:!text-[10px] h-7 sm:h-9 [@media(max-height:540px)]:!h-[26px] px-1 sm:px-1.5 font-combat-num font-semibold border-[#c79a4b]/35 bg-[#181d2e]/90 hover:border-emerald-400/60", showPotionPicker && "border-amber-300 bg-amber-500/20 text-amber-100",
                 potionOnCd && "opacity-60 border-orange-500/40")}
               disabled={potionCount === 0 || potionOnCd}
               title={potionOnCd ? `Hồi chiêu — ${potionCdRoundsLeft} vòng nữa` : "Dùng thuốc (1 lần/2 vòng, không mất lượt)"}
               onClick={() => { playSound("ui_click"); setShowPotionPicker(v => !v); if (selectedSkill !== "potion") setSelectedSkill(null) }}>
-              <FlaskConical className="size-3 sm:size-3.5" />
+              <FlaskConical className="size-3 sm:size-3.5 shrink-0" />
               {potionOnCd ? `${potionCdRoundsLeft}v` : `${potionCount}`}
             </Button>
             <Button variant="outline" size="sm"
-              className="gap-1 text-[11px] sm:text-xs h-9 [@media(max-height:540px)]:h-[34px] px-1.5 border-[#c79a4b]/30 bg-[#181d2e]/90 text-slate-300 hover:text-amber-200 hover:border-amber-400/60"
+              className="gap-0.5 sm:gap-1 text-[10px] sm:text-xs [@media(max-height:540px)]:!text-[10px] h-7 sm:h-9 [@media(max-height:540px)]:!h-[26px] px-1 sm:px-1.5 border-[#c79a4b]/30 bg-[#181d2e]/90 text-slate-300 hover:text-amber-200 hover:border-amber-400/60"
               onClick={() => { playSound("ui_click"); onSkipTurn(); setSelectedSkill(null) }}>
-              <Wind className="size-3 sm:size-3.5" /><span className="truncate">Bỏ qua</span>
+              <Wind className="size-3 sm:size-3.5 shrink-0" /><span className="truncate">Bỏ qua</span>
             </Button>
           </div>
 
@@ -1767,6 +1770,8 @@ interface CutInBannerData {
   secondaryColor?: string
   isBoss: boolean
   isUlt: boolean
+  isCelestial?: boolean
+  domainName?: string
   ultTheme?: UltCutsceneKind
   heroUltId?: string
   cutInLayout?: CutInLayout
@@ -1783,6 +1788,7 @@ interface CombatOverlaysHandle {
 }
 
 const CombatTransientOverlays = memo(forwardRef<CombatOverlaysHandle>(function CombatTransientOverlays(_props, ref) {
+  const { settings } = useGameSettings()
   const [cutIn, setCutIn] = useState<CutInBannerData | null>(null)
   const [bossFlashColor, setBossFlashColor] = useState<string | null>(null)
   const cutInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1829,30 +1835,19 @@ const CombatTransientOverlays = memo(forwardRef<CombatOverlaysHandle>(function C
       )}
 
       {cutIn && cutIn.isUlt ? (
-        <div
-          key={cutIn.id}
-          aria-live="polite"
-          className="ult-skill-callout pointer-events-none absolute top-2 sm:top-3 left-1/2 z-40 max-w-[88%]"
-          style={{ animationDuration: `${cutIn.durMs ?? 1500}ms` }}
-        >
-          <div
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1 rounded-full border bg-[#060914]/95 shadow-lg"
-            style={{
-              borderColor: cutIn.color,
-              boxShadow: `0 0 18px ${cutIn.color}55`,
-            }}
-          >
-            <span
-              className="text-[8px] sm:text-[9px] font-black px-1.5 py-0.2 rounded text-slate-950 uppercase tracking-wider shrink-0"
-              style={{ background: cutIn.color }}
-            >
-              {cutIn.badge}
-            </span>
-            <span className="font-combat-title text-[11px] sm:text-xs font-black text-white truncate">
-              {cutIn.skillName}
-            </span>
-          </div>
-        </div>
+        <UltTitleOverlay
+          key={`${cutIn.id}-${settings.ultTitleStyle}-${cutIn.casterSide}`}
+          mode={settings.ultTitleStyle === "slash" ? "slash" : "side"}
+          unitName={cutIn.unitName}
+          skillName={cutIn.skillName}
+          title={(cutIn.subtitle || cutIn.skillName).trim()}
+          color={cutIn.color}
+          secondaryColor={cutIn.secondaryColor}
+          side={cutIn.casterSide}
+          durMs={cutIn.durMs ?? 1850}
+          reducedMotion={!settings.animations}
+          showParticles={settings.vfxParticles && settings.graphicsQuality !== "low"}
+        />
       ) : cutIn ? (
         <div
           key={cutIn.id}
@@ -1870,7 +1865,7 @@ const CombatTransientOverlays = memo(forwardRef<CombatOverlaysHandle>(function C
           >
             {cutIn.avatarSrc && (
               <div className="size-8 sm:size-10 rounded-lg overflow-hidden border-2 shrink-0" style={{ borderColor: cutIn.color }}>
-                <img src={cutIn.avatarSrc} alt={cutIn.unitName} className={getHeroAvatarImgClass(cutIn.unitTemplateId)} />
+                <img decoding="async" src={cutIn.avatarSrc} alt={cutIn.unitName} className={getHeroAvatarImgClass(cutIn.unitTemplateId)} />
               </div>
             )}
             <span
@@ -2057,6 +2052,8 @@ export function CombatScreen() {
     color: string
     secondaryColor?: string
     skillName: string
+    bodyMotion?: CasterBodyMotion
+    bodyVars?: React.CSSProperties
   } | null>(null)
   const [celestialDomain, setCelestialDomain] = useState<{
     id: number
@@ -2137,23 +2134,31 @@ function getSkillCutsceneTiming(
   const isTrueUlt = !!spec.isUlt
   const isBossCutscene = !isTrueUlt && !!spec.isBossOrUlt && !!(spec.ultTheme || spec.heroUltId)
   const isCelestial = isTrueUlt && isCelestialRarityHero(caster?.templateId, caster?.rarity)
+  const peakRatio = resolveUltImpactPeak(spec.heroUltId ?? caster?.templateId, spec.ultTheme)
+  const customSyncRatio = reducedAnim ? undefined : getUltImpactSyncRatio(spec.heroUltId)
+  const durMult = reducedAnim ? 1 : getUltDurationMult(spec.heroUltId)
   if (isTrueUlt) {
-    const t = getCelestialUltTiming(isFastSpeed, reducedAnim, isCelestial)
-    const customSyncRatio = reducedAnim ? undefined : getUltImpactSyncRatio(spec.heroUltId)
+    const t = getCelestialUltTiming(isFastSpeed, reducedAnim, isCelestial, peakRatio)
+    const freezeMs = Math.round(t.freezeMs * (durMult < 1 ? Math.max(0.84, durMult) : 1))
+    const impactDur = Math.max(420, Math.round((t.cutsceneDurMs - t.freezeMs) * durMult))
+    const cutsceneDurMs = freezeMs + impactDur
+    const impactDelayMs = freezeMs + Math.round(impactDur * Math.max(0.24, Math.min(0.82, customSyncRatio ?? peakRatio)))
     return {
       isTrueUlt: true,
       hasCutscene: !reducedAnim,
       isCelestial,
-      freezeMs: t.freezeMs,
+      freezeMs,
       flashLeadMs: t.flashLeadMs,
-      cutsceneDurMs: t.cutsceneDurMs,
-      impactDelayMs: customSyncRatio !== undefined ? Math.round(t.cutsceneDurMs * customSyncRatio) : t.impactDelayMs,
-      holdMs: t.holdMs,
-      domainSustainMs: t.domainSustainMs,
+      cutsceneDurMs,
+      impactDelayMs,
+      holdMs: Math.max(Math.round(t.holdMs * durMult), impactDelayMs + 200),
+      domainSustainMs: t.domainSustainMs > 0 ? Math.round(t.domainSustainMs * durMult) : 0,
     }
   }
   if (isBossCutscene) {
     const cutsceneDurMs = reducedAnim ? 0 : (isFastSpeed ? 720 : 1020)
+    const bossStartMs = Math.round(cutsceneDurMs * 0.08)
+    const impactDelayMs = reducedAnim ? 0 : Math.round(bossStartMs + (cutsceneDurMs - bossStartMs) * peakRatio)
     return {
       isTrueUlt: false,
       hasCutscene: !reducedAnim,
@@ -2161,8 +2166,8 @@ function getSkillCutsceneTiming(
       freezeMs: 0,
       flashLeadMs: reducedAnim ? 0 : (isFastSpeed ? 75 : 105),
       cutsceneDurMs,
-      impactDelayMs: reducedAnim ? 0 : Math.round(cutsceneDurMs * 0.82),
-      holdMs: reducedAnim ? 0 : cutsceneDurMs + (isFastSpeed ? 160 : 260),
+      impactDelayMs,
+      holdMs: reducedAnim ? 0 : Math.max(cutsceneDurMs + (isFastSpeed ? 160 : 260), impactDelayMs + 220),
       domainSustainMs: 0,
     }
   }
@@ -2215,6 +2220,8 @@ function getSkillCutsceneTiming(
       secondaryColor: spec.secondaryColor,
       isBoss: !!caster.isBoss,
       isUlt: isTrueUlt,
+      isCelestial: !!domainSpec,
+      domainName: domainSpec?.domainName,
       ultTheme: spec.ultTheme,
       heroUltId: spec.heroUltId,
       cutInLayout: spec.cutInLayout,
@@ -2222,7 +2229,7 @@ function getSkillCutsceneTiming(
       avatarSrc,
       unitTemplateId: caster.templateId,
       durMs: cutsceneDurMs,
-    }, cutsceneDurMs)
+    }, isTrueUlt ? cutsceneDurMs + 160 : cutsceneDurMs)
 
     if (isTrueUlt && !reduced) {
       if (ultFlashTimerRef.current) clearTimeout(ultFlashTimerRef.current)
@@ -2231,6 +2238,49 @@ function getSkillCutsceneTiming(
       if (celestialRevealTimerRef.current) clearTimeout(celestialRevealTimerRef.current)
       if (celestialFadeTimerRef.current) clearTimeout(celestialFadeTimerRef.current)
       if (celestialClearTimerRef.current) clearTimeout(celestialClearTimerRef.current)
+
+      const skillDefForBody = skillId ? (SKILLS[skillId] ?? SKILLS[skillId.replace(/_evo$/, "")]) : undefined
+      const bodyTargeting =
+        skillDefForBody?.targeting ??
+        (resolvedTargetUids.length >= 2 ? "all-enemies" : "enemy")
+      const flashAtMs = Math.max(40, freezeMs - flashLeadMs)
+      const bodyDurMs = Math.max(500, Math.round(cutsceneDurMs - flashAtMs))
+      let bodyMotion = resolveCasterBodyMotion(caster.templateId, caster.range, bodyTargeting)
+      let bodyVars: React.CSSProperties = {
+        ["--ult-charge-dur" as string]: `${flashAtMs}ms`,
+        ["--ult-dur" as string]: `${bodyDurMs}ms`,
+      } as React.CSSProperties
+      if (bodyMotion !== "stay") {
+        const cb = getUnitBox(caster.uid)
+        const tbs = resolvedTargetUids.map(uid => getUnitBox(uid)).filter((b): b is NonNullable<typeof b> => !!b)
+        const tb = tbs[0]
+        if (cb && tb) {
+          const isAoe = bodyTargeting === "all-enemies"
+          const destX = isAoe ? tbs.reduce((s, b) => s + b.x, 0) / tbs.length : tb.x
+          const destY = isAoe ? tbs.reduce((s, b) => s + b.y, 0) / tbs.length : tb.y
+          const dir = caster.side === "player" ? 1 : -1
+          const dx = Math.round(destX - cb.x)
+          const dy = Math.round(destY - cb.y)
+          const arenaW = arenaRectRef.current?.width ?? arenaRef.current?.getBoundingClientRect().width ?? 900
+          const minDx = Math.round(cb.w * 0.45 - cb.x)
+          const maxDx = Math.round(arenaW - cb.w * 0.45 - cb.x)
+          const clampX = (v: number) => Math.max(minDx, Math.min(maxDx, v))
+          const frontGap = Math.round(Math.min(72, Math.max(40, (cb.w + tb.w) * 0.42)))
+          const behindGap = Math.round(Math.min(78, Math.max(46, (cb.w + tb.w) * 0.46)))
+          const overGap = Math.round(Math.min(96, Math.max(56, tb.w * 0.72)))
+          bodyVars = {
+            ...bodyVars,
+            ["--ult-dx" as string]: `${clampX(dx)}px`,
+            ["--ult-dy" as string]: `${dy}px`,
+            ["--ult-front-x" as string]: `${clampX(dx - dir * frontGap)}px`,
+            ["--ult-behind-x" as string]: `${clampX(dx + dir * behindGap)}px`,
+            ["--ult-overshoot-x" as string]: `${clampX(dx + dir * overGap)}px`,
+            ["--ult-dir" as string]: `${dir}`,
+          } as React.CSSProperties
+        } else {
+          bodyMotion = "stay"
+        }
+      }
 
       setUltSpotlight({
         id: Date.now(),
@@ -2241,9 +2291,10 @@ function getSkillCutsceneTiming(
         color: spec.tintColor,
         secondaryColor: spec.secondaryColor,
         skillName,
+        bodyMotion,
+        bodyVars,
       })
 
-      const flashAtMs = Math.max(40, freezeMs - flashLeadMs)
       ultFlashTimerRef.current = setTimeout(() => {
         setUltSpotlight(prev => prev ? { ...prev, phase: "flash" } : null)
         if (domainSpec) {
@@ -2262,11 +2313,14 @@ function getSkillCutsceneTiming(
 
       ultPhaseTimerRef.current = setTimeout(() => {
         setUltSpotlight(prev => prev ? { ...prev, phase: "impact" } : null)
-        if (gfx.screenShake && !perfOff) {
+      }, freezeMs)
+
+      if (gfx.screenShake && !perfOff) {
+        scheduleUltAction(() => {
           triggerArenaShake(domainSpec ? 520 : 420)
           arenaCanvasRef.current?.triggerImpactFlash(spec.tintColor, domainSpec ? 0.30 : 0.26)
-        }
-      }, freezeMs)
+        }, timing.impactDelayMs)
+      }
 
       if (domainSpec) {
         const domainReleaseMs = Math.max(flashAtMs + 140, freezeMs)
@@ -2315,6 +2369,8 @@ function getSkillCutsceneTiming(
         color: spec.tintColor,
         casterX: cBox?.x ?? 0,
         casterY: cBox?.y ?? 0,
+        casterW: cBox?.w,
+        casterH: cBox?.h,
         targetX: tBox?.x ?? 0,
         targetY: tBox?.y ?? 0,
         targets: targetBoxes.map(b => ({ x: b.x, y: b.y })),
@@ -2322,111 +2378,6 @@ function getSkillCutsceneTiming(
         durationMs: cutsceneDurMs,
         impactStartRatio: isTrueUlt ? freezeMs / cutsceneDurMs : 0.08,
       })
-
-      // Melee ultimate choreography: hold position until VFX completes before returning home,
-      // with bespoke phase-blink vanish/reappear for Lynx and sequential darting for Rax.
-      const casterEl = unitElemMap.current[caster.uid]
-      const isMultiMeleeUlt =
-        spec.heroUltId === "h_deckhand_rax" ||
-        spec.heroUltId === "h_carrier" ||
-        spec.heroUltId === "h_redrogue"
-      if (
-        isTrueUlt &&
-        caster.range === "melee" &&
-        (resolvedTargeting === "enemy" || isMultiMeleeUlt) &&
-        casterEl &&
-        typeof casterEl.animate === "function" &&
-        cBox &&
-        tBox
-      ) {
-        const dir = caster.side === "enemy" ? -1 : 1
-        const impactStartR = Math.min(0.45, Math.max(0.08, freezeMs / cutsceneDurMs))
-        const impactAtR = Math.min(
-          0.74,
-          Math.max(impactStartR + 0.10, getUltImpactSyncRatio(spec.heroUltId) ?? 0.54),
-        )
-        const prevZ = casterEl.style.zIndex
-        casterEl.style.zIndex = "55"
-        try {
-          let keyframes: Keyframe[]
-          if (spec.heroUltId === "h_lynx") {
-            const chargeEndR = Math.min(impactAtR - 0.10, impactStartR + (1 - impactStartR) * 0.36 * 0.36)
-            const appearR = Math.min(0.64, impactAtR - 0.02)
-            const backX = Math.round(tBox.x - cBox.x + dir * Math.max(44, Math.min(72, (tBox.w + cBox.w) * 0.48)))
-            const backY = Math.round(tBox.y - cBox.y)
-            keyframes = [
-              { transform: "translate3d(0px, 0px, 0px) scale(1)", opacity: 1, offset: 0 },
-              { transform: "translate3d(0px, 0px, 0px) scale(1)", opacity: 1, offset: Math.max(0.05, impactStartR - 0.02) },
-              { transform: "translate3d(0px, 0px, 0px) scale(0.82)", opacity: 0, offset: Math.max(impactStartR + 0.04, chargeEndR) },
-              { transform: `translate3d(${backX}px, ${backY}px, 0px) scale(0.86)`, opacity: 0, offset: Math.max(chargeEndR + 0.04, appearR - 0.03) },
-              { transform: `translate3d(${backX}px, ${backY}px, 0px) scale(1.12)`, opacity: 1, offset: appearR + 0.02 },
-              { transform: `translate3d(${backX}px, ${backY}px, 0px) scale(1.10)`, opacity: 1, offset: 0.84 },
-              { transform: `translate3d(${backX}px, ${backY}px, 0px) scale(0.84)`, opacity: 0, offset: 0.90 },
-              { transform: "translate3d(0px, 0px, 0px) scale(0.88)", opacity: 0, offset: 0.93 },
-              { transform: "translate3d(0px, 0px, 0px) scale(1)", opacity: 1, offset: 1 },
-            ]
-          } else if (isMultiMeleeUlt && targetBoxes.length >= 2) {
-            const ordered = [...targetBoxes].sort((a, b) => (a.x - b.x) * dir)
-            const first = ordered[0]
-            const mid = ordered[Math.floor(ordered.length / 2)]
-            const last = ordered[ordered.length - 1]
-            const off = (box: { x: number; y: number; w: number }) => ({
-              x: Math.round(box.x - cBox.x - dir * Math.max(38, Math.min(62, (box.w + cBox.w) * 0.40))),
-              y: Math.round(box.y - cBox.y),
-            })
-            const p1 = off(first)
-            const p2 = off(mid)
-            const p3 = off(last)
-            const dashStart = Math.max(0.18, impactStartR)
-            keyframes =
-              spec.heroUltId === "h_deckhand_rax"
-                ? [
-                    { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 0 },
-                    { transform: `translate3d(${-dir * 12}px, 0px, 0px) scale(1.05)`, offset: dashStart },
-                    { transform: `translate3d(${p1.x}px, ${p1.y}px, 0px) scale(1.11)`, offset: dashStart + 0.10 },
-                    { transform: `translate3d(${p2.x}px, ${p2.y}px, 0px) scale(1.12)`, offset: dashStart + 0.19 },
-                    { transform: `translate3d(${p3.x}px, ${p3.y}px, 0px) scale(1.12)`, offset: dashStart + 0.28 },
-                    { transform: `translate3d(${p2.x}px, ${p2.y}px, 0px) scale(1.13)`, offset: dashStart + 0.37 },
-                    { transform: `translate3d(${p2.x}px, ${p2.y}px, 0px) scale(1.10)`, offset: 0.85 },
-                    { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 1, easing: "cubic-bezier(0.22, 0.85, 0.3, 1)" },
-                  ]
-                : [
-                    { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 0 },
-                    { transform: `translate3d(${-dir * 12}px, 0px, 0px) scale(1.05)`, offset: dashStart },
-                    { transform: `translate3d(${p1.x}px, ${p1.y}px, 0px) scale(1.13)`, offset: dashStart + 0.11 },
-                    { transform: `translate3d(${p3.x}px, ${p3.y}px, 0px) scale(1.14)`, offset: dashStart + 0.25 },
-                    { transform: `translate3d(${p2.x}px, ${p2.y}px, 0px) scale(1.15)`, offset: dashStart + 0.38 },
-                    { transform: `translate3d(${p2.x}px, ${p2.y}px, 0px) scale(1.10)`, offset: 0.85 },
-                    { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 1, easing: "cubic-bezier(0.22, 0.85, 0.3, 1)" },
-                  ]
-          } else {
-            const dx = Math.round(tBox.x - cBox.x - dir * Math.max(46, Math.min(76, (tBox.w + cBox.w) * 0.48)))
-            const dy = Math.round(tBox.y - cBox.y)
-            const windupR = Math.max(0.14, impactStartR - 0.04)
-            const hitR = Math.max(windupR + 0.10, impactAtR - 0.02)
-            keyframes = [
-              { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 0 },
-              { transform: `translate3d(${-dir * 14}px, 0px, 0px) scale(1.06)`, offset: windupR, easing: "cubic-bezier(0.3, 0.05, 0.7, 0.9)" },
-              { transform: `translate3d(${dx}px, ${dy}px, 0px) scale(1.14)`, offset: hitR, easing: "cubic-bezier(0.15, 0.85, 0.25, 1)" },
-              { transform: `translate3d(${Math.round(dx - dir * 5)}px, ${dy}px, 0px) scale(1.11)`, offset: 0.85 },
-              { transform: "translate3d(0px, 0px, 0px) scale(1)", offset: 1, easing: "cubic-bezier(0.22, 0.85, 0.3, 1)" },
-            ]
-          }
-          const anim = casterEl.animate(keyframes, {
-            duration: cutsceneDurMs,
-            easing: "linear",
-            fill: "none",
-          })
-          anim.onfinish = () => {
-            casterEl.style.zIndex = prevZ
-          }
-          anim.oncancel = () => {
-            casterEl.style.zIndex = prevZ
-          }
-        } catch {
-          casterEl.style.zIndex = prevZ
-        }
-      }
     }
 
     if (!isTrueUlt && gfx.screenShake && !perfOff && !reduced) {
@@ -2434,7 +2385,7 @@ function getSkillCutsceneTiming(
       transientOverlayRef.current?.showBossFlash(spec.tintColor, 380)
       arenaCanvasRef.current?.triggerImpactFlash(spec.tintColor, 0.24)
     }
-  }, [getUnitBox, triggerArenaShake])
+  }, [getUnitBox, triggerArenaShake, scheduleUltAction])
 
   // Bắt đầu nhạc chiến đấu khi stage thay đổi hoặc bắt đầu trận mới
   useEffect(() => {
@@ -2451,7 +2402,7 @@ function getSkillCutsceneTiming(
     }
   }, [combat?.stage, combat?.ended, combat?.units, startMusic, getCurrentMode, playSound])
 
-  const [selectedSkill, setSelectedSkill] = useState<0 | 1 | 2 | "basic" | "potion" | null>(null)
+  const [selectedSkill, setSelectedSkill] = useState<0 | 1 | 2 | "potion" | null>(null)
   const [selectedPotionUid, setSelectedPotionUid] = useState<string | null>(null)
   const vfxTriggers = useRef<Record<string, (e: VfxEvent) => void>>({})
   const registerVfx = useCallback((uid: string, trigger: (e: VfxEvent) => void) => {
@@ -2697,6 +2648,9 @@ function getSkillCutsceneTiming(
         const t = findUnit(entry.targetUid, p.dot.target)
         if (c && c.uid !== t?.uid) addStat(c.uid, "dmg", p.dot.amount)
         if (t) addStat(t.uid, "taken", p.dot.amount)
+      }
+      if (entry.takenUid && typeof entry.takenAmount === "number" && entry.takenAmount > 0) {
+        addStat(entry.takenUid, "taken", entry.takenAmount)
       }
       if (p.heal) {
         const c = findUnit(entry.casterUid, p.heal.caster)
@@ -3173,10 +3127,20 @@ function getSkillCutsceneTiming(
       }
     })
     preloadAvatars(requests)
-    const preloadUnitIds = combat.units.filter(u => u.side === "player" || u.isBoss).map(u => u.templateId)
+    const allCombatUnits = combat.units.filter(u => !u.isDummy)
+    prewarmCombatUltSheets(
+      allCombatUnits.map(u => {
+        const ultProf = getHeroUltProfile(u.templateId)
+        return {
+          heroId: u.templateId,
+          tintHex: ultProf?.primaryColor,
+          theme: ultProf?.fallbackTheme,
+        }
+      }),
+    )
+    const backdropUnitIds = allCombatUnits.filter(u => u.side === "player" || u.isBoss).map(u => u.templateId)
     const idleTimer = setTimeout(() => {
-      preloadUltSpriteSheets(preloadUnitIds)
-      preloadCelestialDomainBackdrops(preloadUnitIds)
+      preloadCelestialDomainBackdrops(backdropUnitIds)
     }, 350)
     processedLogIdsRef.current.clear()
     prevLogLen.current = 0
@@ -3313,41 +3277,33 @@ function getSkillCutsceneTiming(
 
   if (!combat) return null
 
+  const activeLockedTarget = activeUnit && !activeUnit.isDummy
+    ? getLockedTarget(activeUnit, combat.units)
+    : null
+  const activeLockReason: "pin" | "taunt" | "duel" =
+    activeUnit?.overrideReason === "taunt" ? "taunt"
+      : activeUnit?.overrideReason === "duel" ? "duel"
+        : "pin"
+
   const targetMode = (() => {
-    if (selectedSkill === "basic") return "enemy"
     if (selectedSkill === "potion") return "ally"
     if (typeof selectedSkill === "number") {
       const sk = activeUnit?.skills[selectedSkill]
-      if (sk?.targeting === "enemy") return "enemy"
-      if (sk?.targeting === "ally")  return "ally"
+      if (sk?.targeting === "ally") return "ally"
     }
     return null
   })()
 
   const onUnitClick = (target: BattleUnit) => {
-    // Enemy click: if no skill/action selected (or in watch mode), open inspect
+    // Clicking an enemy card ALWAYS inspects it — manual enemy targeting is removed for TFT symmetry
     if (target.side === "enemy") {
-      const hasActionSelected = selectedSkill === "basic" || typeof selectedSkill === "number"
-      const canAct = !isUltPlaying && combat.awaitingPlayerInput && activeUnit && activeUnit.side === "player"
-      if (!hasActionSelected || !canAct) {
-        playSound("ui_click")
-        setInspectedUnitUid(target.uid)
-        return
-      }
+      playSound("ui_click")
+      setInspectedUnitUid(target.uid)
+      return
     }
 
     if (isUltPlaying || !combat.awaitingPlayerInput || !activeUnit || activeUnit.side !== "player") return
 
-    // Tanker/tank cannot target back row enemies
-    if (activeUnit.role === "tank" && target.side === "enemy" && target.row === "back") {
-      return // silently blocked
-    }
-
-    if (selectedSkill === "basic") {
-      if (target.side !== "enemy" || target.hp <= 0) return
-      playSound("ui_click")
-      combatBasicAttack(target.uid); setSelectedSkill(null); return
-    }
     if (selectedSkill === "potion") {
       if (target.side !== "player" || target.hp <= 0 || !selectedPotionUid) return
       playSound("ui_click")
@@ -3356,24 +3312,26 @@ function getSkillCutsceneTiming(
     }
     if (typeof selectedSkill === "number") {
       const skill = activeUnit.skills[selectedSkill]
-      if (!skill) return
-      if (skill.targeting === "enemy" && (target.side !== "enemy" || target.hp <= 0)) return
-      if (skill.targeting === "ally"  && (target.side !== "player" || target.hp <= 0)) return
-      // Tanker cannot target enemy back row with skills either
-      if (activeUnit.role === "tank" && target.side === "enemy" && target.row === "back") return
+      if (!skill || skill.targeting !== "ally" || target.hp <= 0) return
       playSound("ui_click")
       combatChooseSkill(selectedSkill, target.uid)
       setSelectedSkill(null)
     }
   }
 
-  const fireAOEorSelf = (idx: 0 | 1 | 2) => {
+  const fireSkillAuto = (idx: 0 | 1 | 2) => {
     if (isUltPlaying || !activeUnit) return
     const skill = activeUnit.skills[idx]
     if (!skill) return
-    const needsTarget = skill.targeting === "enemy" || skill.targeting === "ally"
-    if (needsTarget) { setSelectedSkill(idx) }
+    if (skill.targeting === "ally") { setSelectedSkill(idx) }
     else { combatChooseSkill(idx, null); setSelectedSkill(null) }
+  }
+
+  const handleBasicAttackAuto = () => {
+    if (isUltPlaying || !combat.awaitingPlayerInput || !activeUnit || activeUnit.side !== "player") return
+    if (activeUnit.isResting && activeUnit.range === "melee") return
+    setSelectedSkill(null)
+    combatBasicAttack()
   }
 
   // ── Victory / Defeat ─────────────────────────────────────────────────────
@@ -3388,7 +3346,7 @@ function getSkillCutsceneTiming(
     if (isTowerMode && isVictory && towerState.postVictoryStep === "choose_hero") {
       const benchHeroes = heroes.filter(h => !team.includes(h.uid))
       return (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-background/95 backdrop-blur-md p-4">
+        <div className="fixed inset-0 z-50 grid place-items-center bg-background/96 p-4">
           <div className="combat-result-modal max-w-lg w-full rounded-2xl border-2 border-[#e2b154]/55 ornate-border p-6 space-y-4">
             <div className="text-center">
               <div className="combat-result-crest">
@@ -3522,7 +3480,7 @@ function getSkillCutsceneTiming(
 
     // ── Standard Victory / Defeat ──────────────────────────────────────
     return (
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/95 backdrop-blur-md p-0 sm:p-4">
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/96 p-0 sm:p-4">
         <div className={cn(
           "combat-result-modal w-full sm:max-w-md max-h-[92dvh] sm:max-h-[90dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border-2 ornate-border overflow-hidden",
           isDefeat ? "combat-result-modal--defeat border-[#e05d4e]/55" : "border-[#e2b154]/55",
@@ -3632,18 +3590,18 @@ function getSkillCutsceneTiming(
       } as CSSProperties}
       className="fixed inset-0 z-50 bg-[#10131e] flex flex-col combat-screen-root overflow-hidden"
     >
-      {/* Hand-Painted 2D Stone Bridge Backdrop + Warm Storybook Scrim */}
+      {/* Octopath HD-2D Sunlit Stone Sanctuary Arena Backdrop */}
       {arenaBgOk && (
-        <img
-          src={INDIE_ART.combatBridge}
-          alt="Cầu Đá Chiến Trường Aetheria"
+        <img decoding="async"
+          src={INDIE_ART.octoRuins}
+          alt="Thánh Điện Đá HD-2D Aetheria"
           referrerPolicy="no-referrer"
           onError={() => setArenaBgOk(false)}
           className={cn(
             "absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none z-0 transition-opacity duration-500",
             celestialDomain && celestialDomain.phase !== "fading"
               ? "opacity-0"
-              : warFireInfo.stage > 0 ? "opacity-45 sepia-[0.55] saturate-150 brightness-95" : "opacity-55",
+              : warFireInfo.stage > 0 ? "opacity-75 sepia-[0.55] saturate-150 brightness-95" : "opacity-95",
           )}
         />
       )}
@@ -3652,8 +3610,8 @@ function getSkillCutsceneTiming(
         className={cn(
           "absolute inset-0 pointer-events-none z-0 transition-colors duration-700",
           warFireInfo.stage > 0
-            ? "bg-gradient-to-b from-[#2b1006]/78 via-[#9a3412]/32 to-[#431407]/88"
-            : "bg-gradient-to-b from-[#10131e]/82 via-[#121523]/28 to-[#10131e]/90",
+            ? "bg-gradient-to-b from-[#2b1006]/70 via-[#9a3412]/18 to-[#431407]/82"
+            : "bg-gradient-to-b from-[#14100d]/65 via-transparent to-[#14100d]/72",
         )}
       />
       {warFireInfo.stage > 0 && (
@@ -3781,15 +3739,15 @@ function getSkillCutsceneTiming(
             className="text-amber-200 hover:text-amber-100 hover:bg-amber-500/15 text-[10px] h-6 sm:h-7 px-1.5 sm:px-2 gap-1"
           >
             <Settings className="size-3.5" />
-            <span className="hidden sm:inline">Cài đặt</span>
+            <span className="hidden sm:inline [@media(max-height:540px)]:!hidden">Cài đặt</span>
           </Button>
           {isTowerMode ? (
             <Button size="sm" variant="ghost" disabled={!!combat.ended && !defeatOverlayHidden} className="text-rose-300 hover:text-rose-200 text-[10px] h-6 sm:h-7 px-1.5 sm:px-2" onClick={() => { playSound("ui_click"); towerGiveUp() }}>
-              <Wind className="size-3.5 sm:mr-1" /><span className="hidden sm:inline">Bỏ cuộc</span>
+              <Wind className="size-3.5 sm:mr-1 [@media(max-height:540px)]:!mr-0" /><span className="hidden sm:inline [@media(max-height:540px)]:!hidden">Bỏ cuộc</span>
             </Button>
           ) : (
             <Button size="sm" variant="ghost" disabled={!!combat.ended && !defeatOverlayHidden} className="text-slate-300 text-[10px] h-6 sm:h-7 px-1.5 sm:px-2" onClick={() => { playSound("ui_click"); combatFlee() }}>
-              <Wind className="size-3.5 sm:mr-1" /><span className="hidden sm:inline">{combat.isTraining ? "Thoát" : combat.isPvp ? "Đầu hàng" : "Bỏ chạy"}</span>
+              <Wind className="size-3.5 sm:mr-1 [@media(max-height:540px)]:!mr-0" /><span className="hidden sm:inline [@media(max-height:540px)]:!hidden">{combat.isTraining ? "Thoát" : combat.isPvp ? "Đầu hàng" : "Bỏ chạy"}</span>
             </Button>
           )}
         </div>
@@ -3870,9 +3828,9 @@ function getSkillCutsceneTiming(
                   <div className="flex-1 flex items-center justify-end gap-1 sm:gap-2.5 lg:gap-3 [@media(max-height:540px)]:gap-1.5 min-h-0">
                     {/* Ally Back Row (far left) */}
                     {playerBackUnits.length > 0 && (
-                      <div className="flex flex-col items-center justify-center gap-1 sm:gap-1.5 [@media(max-height:760px)]:gap-0.5">
+                      <div className="flex flex-col items-center justify-center gap-2 sm:gap-2.5 [@media(max-height:760px)]:gap-1">
                         <span className="text-[7px] sm:text-[8px] uppercase tracking-wider text-[#7ab6e8]/80 font-combat-title">Sau</span>
-                        <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center">
+                        <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center">
                           {playerBackUnits.map((u) => {
                             const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
                             return (
@@ -3887,7 +3845,9 @@ function getSkillCutsceneTiming(
                                 turnOrderIndex={turnOrderMap[u.uid]}
                                 ultRole={uRole}
                                 ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                             )
                           })}
                         </div>
@@ -3896,9 +3856,9 @@ function getSkillCutsceneTiming(
 
                     {/* Ally Front Row (center-left) */}
                     {playerFrontUnits.length > 0 && (
-                      <div className="flex flex-col items-center justify-center gap-1 sm:gap-1.5 [@media(max-height:760px)]:gap-0.5">
+                      <div className="flex flex-col items-center justify-center gap-2 sm:gap-2.5 [@media(max-height:760px)]:gap-1">
                         <span className="text-[7px] sm:text-[8px] uppercase tracking-wider text-[#e2b154]/85 font-combat-title">Trước</span>
-                        <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center">
+                        <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center">
                           {playerFrontUnits.map((u) => {
                             const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
                             return (
@@ -3913,7 +3873,9 @@ function getSkillCutsceneTiming(
                                 turnOrderIndex={turnOrderMap[u.uid]}
                                 ultRole={uRole}
                                 ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                             )
                           })}
                         </div>
@@ -3922,7 +3884,7 @@ function getSkillCutsceneTiming(
 
                     {/* Fallback if no explicit row */}
                     {playerFrontUnits.length === 0 && playerBackUnits.length === 0 && (
-                      <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center justify-center">
+                      <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center justify-center">
                         {playerUnits.map((u) => {
                           const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
                           return (
@@ -3937,7 +3899,9 @@ function getSkillCutsceneTiming(
                               turnOrderIndex={turnOrderMap[u.uid]}
                               ultRole={uRole}
                               ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                              ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                              ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                           )
                         })}
                       </div>
@@ -3946,11 +3910,11 @@ function getSkillCutsceneTiming(
                 </div>
 
                 {/* CENTER VERTICAL BRASS VS CREST */}
-                <div className="flex flex-col items-center justify-center gap-1 sm:gap-2 py-2 [@media(max-height:540px)]:py-0.5 shrink-0 select-none">
+                <div className="flex flex-col items-center justify-center gap-1 sm:gap-2 py-1 sm:py-2 [@media(max-height:540px)]:py-0.5 shrink-0 select-none">
                   <div className="flex-1 w-px bg-gradient-to-b from-transparent via-[#c79a4b]/55 to-[#c79a4b]/25" />
-                  <div className="vs-medallion flex flex-col items-center gap-0.5 rounded-lg sm:rounded-xl border border-[#e2b154]/55 bg-gradient-to-b from-[#20263b]/95 to-[#121624]/95 px-1.5 sm:px-2.5 py-1.5 sm:py-2 [@media(max-height:540px)]:!py-1 shadow-[0_0_20px_rgba(226,177,84,0.20),inset_0_1px_0_rgba(248,222,126,0.22)]">
-                    <Swords className="size-3.5 sm:size-4 text-[#f8de7e] drop-shadow" />
-                    <span className="hidden min-[390px]:inline font-combat-title text-[8.5px] sm:text-[10px] font-black tracking-widest text-[#f8de7e]">VS</span>
+                  <div className="vs-medallion flex flex-col items-center gap-0.5 rounded-lg sm:rounded-xl border border-[#e2b154]/55 bg-gradient-to-b from-[#20263b]/95 to-[#121624]/95 px-1 sm:px-2.5 py-1 sm:py-2 [@media(max-height:540px)]:!py-0.5 shadow-[0_0_20px_rgba(226,177,84,0.20),inset_0_1px_0_rgba(248,222,126,0.22)]">
+                    <Swords className="size-3 sm:size-4 text-[#f8de7e] drop-shadow" />
+                    <span className="hidden min-[390px]:inline font-combat-title text-[8px] sm:text-[10px] [@media(max-height:540px)]:!text-[8px] font-black tracking-widest text-[#f8de7e]">VS</span>
                   </div>
                   <div className="flex-1 w-px bg-gradient-to-t from-transparent via-[#c79a4b]/55 to-[#c79a4b]/25" />
                 </div>
@@ -3970,15 +3934,17 @@ function getSkillCutsceneTiming(
                   <div className="flex-1 flex items-center justify-start gap-1 sm:gap-2.5 lg:gap-3 [@media(max-height:540px)]:gap-1.5 min-h-0">
                     {/* Enemy Front Row (center-right) */}
                     {enemyFrontUnits.length > 0 && (
-                      <div className="flex flex-col items-center justify-center gap-1 sm:gap-1.5 [@media(max-height:760px)]:gap-0.5">
+                      <div className="flex flex-col items-center justify-center gap-2 sm:gap-2.5 [@media(max-height:760px)]:gap-1">
                         <span className="text-[7px] sm:text-[8px] uppercase tracking-wider text-[#e0715b]/85 font-combat-title">Trước</span>
-                        <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center">
+                        <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center">
                           {enemyFrontUnits.map((u) => {
                             const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
+                            const isLocked = !isUltPlaying && activeUnit?.side === "player" && activeLockedTarget?.uid === u.uid
                             return (
                               <UnitCard key={u.uid} unit={u} active={!isUltPlaying && u.uid === activeUnit?.uid}
-                                clickable={!isUltPlaying && !combat.ended && combat.awaitingPlayerInput && targetMode === "enemy" && u.hp > 0}
-                                targetHighlight={!isUltPlaying && !combat.ended && targetMode === "enemy" ? "enemy" : undefined}
+                                clickable={false}
+                                isLockedTarget={isLocked}
+                                lockReason={isLocked ? activeLockReason : undefined}
                                 onClick={() => onUnitClick(u)}
                                 onInspect={handleInspectUnit}
                                 onStatusClick={handleStatusClick}
@@ -3987,7 +3953,9 @@ function getSkillCutsceneTiming(
                                 turnOrderIndex={turnOrderMap[u.uid]}
                                 ultRole={uRole}
                                 ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                             )
                           })}
                         </div>
@@ -3996,16 +3964,17 @@ function getSkillCutsceneTiming(
 
                     {/* Enemy Back Row (far right) */}
                     {enemyBackUnits.length > 0 && (
-                      <div className="flex flex-col items-center justify-center gap-1 sm:gap-1.5 [@media(max-height:760px)]:gap-0.5">
+                      <div className="flex flex-col items-center justify-center gap-2 sm:gap-2.5 [@media(max-height:760px)]:gap-1">
                         <span className="text-[7px] sm:text-[8px] uppercase tracking-wider text-[#b89de8]/80 font-combat-title">Sau</span>
-                        <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center">
+                        <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center">
                           {enemyBackUnits.map((u) => {
-                            const isTankerBlocked = activeUnit && activeUnit.role === "tank" && u.side === "enemy"
                             const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
+                            const isLocked = !isUltPlaying && activeUnit?.side === "player" && activeLockedTarget?.uid === u.uid
                             return (
                               <UnitCard key={u.uid} unit={u} active={!isUltPlaying && u.uid === activeUnit?.uid}
-                                clickable={!isUltPlaying && !combat.ended && combat.awaitingPlayerInput && targetMode === "enemy" && u.hp > 0 && !isTankerBlocked}
-                                targetHighlight={!isUltPlaying && !combat.ended && targetMode === "enemy" ? "enemy" : undefined}
+                                clickable={false}
+                                isLockedTarget={isLocked}
+                                lockReason={isLocked ? activeLockReason : undefined}
                                 onClick={() => onUnitClick(u)}
                                 onInspect={handleInspectUnit}
                                 onStatusClick={handleStatusClick}
@@ -4014,7 +3983,9 @@ function getSkillCutsceneTiming(
                                 turnOrderIndex={turnOrderMap[u.uid]}
                                 ultRole={uRole}
                                 ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                                ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                             )
                           })}
                         </div>
@@ -4023,13 +3994,15 @@ function getSkillCutsceneTiming(
 
                     {/* Fallback if no explicit row */}
                     {enemyBackUnits.length === 0 && enemyFrontUnits.length === 0 && (
-                      <div className="flex flex-col gap-1 sm:gap-2 [@media(max-height:760px)]:!gap-1 items-center justify-center">
+                      <div className="flex flex-col gap-3 sm:gap-5 [@media(max-height:760px)]:!gap-2.5 items-center justify-center">
                         {enemyUnits.map((u) => {
                           const uRole = ultSpotlight ? (u.uid === ultSpotlight.casterUid ? "caster" : ultTargetUidsSet?.has(u.uid) ? "target" : "dimmed") : undefined
+                          const isLocked = !isUltPlaying && activeUnit?.side === "player" && activeLockedTarget?.uid === u.uid
                           return (
                             <UnitCard key={u.uid} unit={u} active={!isUltPlaying && u.uid === activeUnit?.uid}
-                              clickable={!isUltPlaying && !combat.ended && combat.awaitingPlayerInput && targetMode === "enemy" && u.hp > 0}
-                              targetHighlight={!isUltPlaying && !combat.ended && targetMode === "enemy" ? "enemy" : undefined}
+                              clickable={false}
+                              isLockedTarget={isLocked}
+                              lockReason={isLocked ? activeLockReason : undefined}
                               onClick={() => onUnitClick(u)}
                               onInspect={handleInspectUnit}
                               onStatusClick={handleStatusClick}
@@ -4038,7 +4011,9 @@ function getSkillCutsceneTiming(
                               turnOrderIndex={turnOrderMap[u.uid]}
                               ultRole={uRole}
                               ultPhase={uRole === "caster" ? ultSpotlight?.phase : uRole === "dimmed" ? (ultSpotlight?.phase === "impact" ? "impact" : "freeze") : undefined}
-                              ultColor={uRole === "caster" ? ultSpotlight?.color : undefined} />
+                              ultColor={uRole === "caster" ? ultSpotlight?.color : undefined}
+                                ultBodyMotion={uRole === "caster" ? ultSpotlight?.bodyMotion : undefined}
+                                ultBodyVars={uRole === "caster" ? ultSpotlight?.bodyVars : undefined} />
                           )
                         })}
                       </div>
@@ -4060,7 +4035,7 @@ function getSkillCutsceneTiming(
             </div>
 
             {/* Bottom Pinned Tactical Command Dock */}
-            <div className="flex-shrink-0 px-1.5 sm:px-4 pb-1.5 sm:pb-2.5 pt-1 [@media(max-height:540px)]:pb-1 [@media(max-height:540px)]:pt-0.5">
+            <div className="flex-shrink-0 px-1 sm:px-4 pb-1 sm:pb-2.5 pt-0.5 sm:pt-1 [@media(max-height:540px)]:pb-0.5 [@media(max-height:540px)]:pt-0.5">
               {combat.ended ? (
                 <div className={cn(
                   "combat-action-dock rounded-xl sm:rounded-2xl border px-3 py-2 flex items-center gap-2.5",
@@ -4117,11 +4092,13 @@ function getSkillCutsceneTiming(
               ) : (
                 <ActionPanel
                   activeUnit={activeUnit}
+                  lockedTarget={activeLockedTarget}
                   selectedSkill={selectedSkill}
                   setSelectedSkill={setSelectedSkill}
                   selectedPotionUid={selectedPotionUid}
                   setSelectedPotionUid={setSelectedPotionUid}
-                  fireAOEorSelf={fireAOEorSelf}
+                  fireSkillAuto={fireSkillAuto}
+                  onBasicAttack={handleBasicAttackAuto}
                   awaiting={combat.awaitingPlayerInput && !isUltPlaying}
                   onSkipTurn={combatSkipTurn}
                   onChangeRow={combatChangeRow}

@@ -93,6 +93,8 @@ function makeUnit(opts: {
     def: opts.def ?? 120,
     res: opts.res ?? 120,
     spd: opts.spd ?? 120,
+    asp: 100,
+    cdr: 0,
     crit: opts.crit ?? 10,
     critDmg: opts.critDmg ?? 150,
     acc: 100,

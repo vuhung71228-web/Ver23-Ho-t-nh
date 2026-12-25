@@ -113,8 +113,8 @@ export function HeroFilterBar({
         </div>
       </div>
 
-      {/* Role Chips Strip (horizontal scroll-safe, single line per chip) */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+      {/* Role Chips Strip */}
+      <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
         <button
           type="button"
           onClick={() => patch({ role: "all" })}

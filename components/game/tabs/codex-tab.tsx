@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useCallback, useEffect, useRef, useState, useMemo, memo } from "react"
 import { useGameSelector } from "@/lib/game/state/store"
 import { HEROES, HEROES_BY_ID } from "@/lib/game/data/heroes"
 import { SKILLS, PASSIVES } from "@/lib/game/data/skills"
@@ -58,14 +58,16 @@ const ORIGIN_EMOJI: Record<Origin, string> = {
 }
 
 // ── Hero Card in codex ────────────────────────────────────────────────────────
-function CodexHeroCard({
+const CodexHeroCard = memo(function CodexHeroCard({
   tpl,
   owned,
   onClick,
+  onSelectId,
 }: {
-  tpl: (typeof HEROES)[number],
-  owned: boolean,
-  onClick: () => void
+  tpl: (typeof HEROES)[number]
+  owned: boolean
+  onClick?: () => void
+  onSelectId?: (id: string) => void
 }) {
   const rarity = tpl.rarity as Rarity
   const [imgErr, setImgErr] = useState(false)
@@ -78,36 +80,44 @@ function CodexHeroCard({
     flavor: tpl.flavor,
   })
 
+  const handleClick = useCallback(() => {
+    if (onSelectId) onSelectId(tpl.id)
+    else onClick?.()
+  }, [onSelectId, onClick, tpl.id])
+
   return (
     <button
-      onClick={onClick}
+      onClick={handleClick}
       className={cn(
-        "relative rounded-xl border p-2.5 flex flex-col items-center gap-1.5 transition-all duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer",
+        "perf-grid-item relative rounded-xl border p-2.5 flex flex-col items-center gap-1.5 transition-all duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer",
         "bg-[#151824] hover:bg-[#1c2030]",
         owned
           ? `${RARITY_BG_CLASS[rarity]} shadow-[0_4px_14px_rgba(0,0,0,0.45)] hover:border-[#e2b154]/70`
-          : "border-[#c79a4b]/20 opacity-55 grayscale hover:opacity-80",
+          : "border-[#c79a4b]/20 opacity-70 hover:opacity-90",
       )}
     >
-      {/* Square Framed Avatar */}
-      <div className={cn(
-        "size-14 rounded-xl flex items-center justify-center text-xl font-bold relative overflow-hidden border-2 bg-[#10131e]",
-        owned ? `${RARITY_BG_CLASS[rarity]} shadow-[0_0_12px_rgba(226,177,84,0.22)]` : "border-[#c79a4b]/25",
-      )}>
+      {/* Full-body Octopath pixel sprite */}
+      <div className="relative flex h-16 w-16 items-end justify-center">
+        <span className="octo-sprite-shadow h-2 w-11 bottom-0" aria-hidden />
         {avatarSrc && !imgErr ? (
-          <img
+          <img decoding="async" loading="lazy"
+            width={56}
+            height={64}
             src={avatarSrc}
             alt={tpl.name}
             referrerPolicy="no-referrer"
             onError={() => setImgErr(true)}
-            className={getHeroAvatarImgClass(tpl.id)}
+            className={cn(
+              getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop"),
+              !owned && "grayscale opacity-75",
+            )}
           />
         ) : (
-          <span className="text-lg text-[#e2b154]">{owned ? tpl.name[0] : "?"}</span>
+          <span className="text-lg text-[#e2b154] self-center">{owned ? tpl.name[0] : "?"}</span>
         )}
         {!owned && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/65">
-            <Lock className="size-4 text-[#d7cfc0]/75" />
+          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-lg bg-black/50">
+            <Lock className="size-4 text-[#d7cfc0]/85" />
           </div>
         )}
       </div>
@@ -123,13 +133,25 @@ function CodexHeroCard({
       </div>
     </button>
   )
-}
+})
 
 // ── Hero Detail Panel ─────────────────────────────────────────────────────────
 function HeroDetailPanel({ heroId, onClose }: { heroId: string; onClose: () => void }) {
   const tpl = HEROES_BY_ID[heroId]
   const ownedHeroes = useGameSelector(s => s.heroes)
   const owned = ownedHeroes.some(h => h.templateId === heroId)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onClose])
 
   if (!tpl) return null
 
@@ -146,7 +168,7 @@ function HeroDetailPanel({ heroId, onClose }: { heroId: string; onClose: () => v
   ] as const
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-sm" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/88" onClick={onClose}>
       <div
         className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-xl border border-[#c79a4b]/55 bg-[#121522] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
         onClick={e => e.stopPropagation()}
@@ -222,7 +244,7 @@ function HeroDetailPanel({ heroId, onClose }: { heroId: string; onClose: () => v
 function SynergyBrowser() {
   const ownedHeroes = useGameSelector(s => s.heroes)
   const { playSound } = useSound()
-  const ownedTemplateIds = new Set(ownedHeroes.map(h => h.templateId))
+  const ownedTemplateIds = useMemo(() => new Set(ownedHeroes.map(h => h.templateId)), [ownedHeroes])
 
   const [selected, setSelected] = useState<string | null>(null)
   const selectedSyn = selected ? SYNERGY_BY_TRAIT[selected as Trait] : null
@@ -237,7 +259,7 @@ function SynergyBrowser() {
       for (const o of tpl.origins) counts[o] = (counts[o] || 0) + 1
     }
     return counts
-  }, [ownedHeroes])
+  }, [ownedTemplateIds])
 
   // Heroes belonging to a trait
   const heroesForTrait = (trait: string) =>
@@ -382,16 +404,23 @@ function SynergyBrowser() {
 }
 
 // ── Hero Browser ──────────────────────────────────────────────────────────────
-function HeroBrowser() {
+function HeroBrowser({ scrollContainerRef }: { scrollContainerRef: React.RefObject<HTMLDivElement | null> }) {
   const ownedHeroes = useGameSelector(s => s.heroes)
   const { playSound } = useSound()
-  const ownedTemplateIds = new Set(ownedHeroes.map(h => h.templateId))
+  const ownedTemplateIds = useMemo(() => new Set(ownedHeroes.map(h => h.templateId)), [ownedHeroes])
 
   const [search, setSearch] = useState("")
   const [filterRarity, setFilterRarity] = useState<Rarity | "all">("all")
   const [filterRole, setFilterRole] = useState<Role | "all">("all")
   const [filterOwned, setFilterOwned] = useState(false)
   const [selectedHeroId, setSelectedHeroId] = useState<string | null>(null)
+  const [visibleCount, setVisibleCount] = useState(40)
+  const loadMoreRef = useRef<HTMLButtonElement | null>(null)
+
+  const handleSelectHero = useCallback((id: string) => {
+    playSound("ui_click")
+    setSelectedHeroId(id)
+  }, [playSound])
 
   const filtered = useMemo(() => {
     return HEROES.filter(h => {
@@ -412,7 +441,29 @@ function HeroBrowser() {
       if (ao !== bo) return ao - bo
       return RARITY_ORDER.indexOf(b.rarity as Rarity) - RARITY_ORDER.indexOf(a.rarity as Rarity)
     })
-  }, [search, filterRarity, filterRole, filterOwned, ownedHeroes])
+  }, [search, filterRarity, filterRole, filterOwned, ownedTemplateIds])
+
+  useEffect(() => {
+    setVisibleCount(40)
+  }, [search, filterRarity, filterRole, filterOwned])
+
+  useEffect(() => {
+    if (filtered.length <= visibleCount) return
+    const target = loadMoreRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const scroller = scrollContainerRef.current
+    const root = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((v) => v + 40)
+        }
+      },
+      { root, rootMargin: "280px 0px" },
+    )
+    io.observe(target)
+    return () => io.disconnect()
+  }, [filtered.length, visibleCount, scrollContainerRef])
 
   const ownedCount = ownedTemplateIds.size
   const totalCount = HEROES.length
@@ -493,14 +544,27 @@ function HeroBrowser() {
 
       {/* Grid */}
       <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 xl:grid-cols-10 gap-2">
-        {filtered.map(tpl => (
+        {filtered.slice(0, visibleCount).map(tpl => (
           <CodexHeroCard
             key={tpl.id}
             tpl={tpl}
             owned={ownedTemplateIds.has(tpl.id)}
-            onClick={() => { playSound("ui_click"); setSelectedHeroId(tpl.id) }}
+            onSelectId={handleSelectHero}
           />
         ))}
+        {filtered.length > visibleCount && (
+          <button
+            ref={loadMoreRef}
+            type="button"
+            onClick={() => {
+              playSound("ui_click")
+              setVisibleCount((v) => v + 40)
+            }}
+            className="col-span-full py-2 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-xs font-semibold text-[#e8cf97] cursor-pointer"
+          >
+            Xem thêm ({filtered.length - visibleCount} anh hùng)
+          </button>
+        )}
         {filtered.length === 0 && (
           <div className="col-span-full">
             <IndieEmptyVignette
@@ -524,6 +588,7 @@ function HeroBrowser() {
 export function CodexTab() {
   const [view, setView] = useState<"heroes" | "synergy">("heroes")
   const { playSound } = useSound()
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
 
   return (
     <div className="tab-workspace">
@@ -560,8 +625,8 @@ export function CodexTab() {
         }
       />
 
-      <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
-        {view === "heroes" ? <HeroBrowser /> : <SynergyBrowser />}
+      <div ref={scrollContainerRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
+        {view === "heroes" ? <HeroBrowser scrollContainerRef={scrollContainerRef} /> : <SynergyBrowser />}
       </div>
     </div>
   )

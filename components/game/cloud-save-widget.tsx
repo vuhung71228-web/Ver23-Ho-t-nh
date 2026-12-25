@@ -133,7 +133,7 @@ export function CloudSaveWidget({
 
       <div
         style={popupStyle}
-        className="rounded-xl border border-[#f1e5c6]/36 bg-[#182433]/92 backdrop-blur-md shadow-2xl shadow-black/65 p-3 space-y-2.5"
+        className="rounded-xl border border-[#f1e5c6]/36 bg-[#182433]/96 shadow-2xl shadow-black/65 p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between gap-2 bg-[#111a26]/72 border border-[#f1e5c6]/20 rounded-lg px-2.5 py-2">
           <div className="min-w-0">
@@ -205,7 +205,7 @@ export function CloudSaveWidget({
         title={`Tài khoản: ${displayName}`}
         aria-label={`Tài khoản ${displayName}`}
         className={cn(
-          "header-icon-btn flex items-center gap-1.5 px-2.5 !h-7 cursor-pointer",
+          "header-icon-btn flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 !h-6 sm:!h-7 [@media(max-height:520px)]:!h-6 cursor-pointer",
           username
             ? "border-[#f1e5c6]/45 bg-[#2a394c]/65 text-[#f9efd4] hover:bg-[#354860]/78"
             : "border-[#f1e5c6]/28 text-[#ede5d2] hover:text-[#fff9ea]"
@@ -213,10 +213,10 @@ export function CloudSaveWidget({
         style={{ width: "auto" }}
       >
         <StatusIcon />
-        <span className="text-[11px] sm:text-xs font-mono font-semibold truncate max-w-[5.2rem] sm:max-w-[7rem]">
+        <span className="text-[10.5px] sm:text-xs font-mono font-semibold truncate max-w-[3.7rem] sm:max-w-[7rem]">
           {displayName}
         </span>
-        <ChevronDown className="size-3 opacity-70 shrink-0" />
+        <ChevronDown className="size-3 opacity-70 shrink-0 hidden min-[410px]:inline" />
       </button>
 
       {mounted && menuOpen && createPortal(popup, document.body)}

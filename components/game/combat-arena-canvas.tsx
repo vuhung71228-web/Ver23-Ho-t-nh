@@ -63,6 +63,8 @@ export interface ArenaUltCutsceneRequest {
   color: string
   casterX: number
   casterY: number
+  casterW?: number
+  casterH?: number
   targetX?: number
   targetY?: number
   targets?: Array<{ x: number; y: number }>
@@ -185,11 +187,15 @@ interface ActiveUltCutscene {
   color: string
   casterX: number
   casterY: number
+  casterW?: number
+  casterH?: number
   targetX: number
   targetY: number
   targets?: Array<{ x: number; y: number }>
   casterSide: "player" | "enemy"
   startMs: number
+  lastTickMs: number
+  elapsedMs: number
   durationMs: number
   impactStartRatio?: number
   seed: number
@@ -774,8 +780,16 @@ export const CombatArenaCanvas = forwardRef<CombatArenaCanvasHandle, CombatArena
       // -1. Ultimate Cutscene Cinematic Layer (68 bespoke per-hero choreographies + boss fallbacks)
       if (ultRef.current) {
         const u = ultRef.current
-        const p = Math.max(0, (now - u.startMs) / Math.max(1, u.durationMs))
-        if (p >= 1) {
+        const rawDt = Math.max(0, now - u.lastTickMs)
+        u.lastTickMs = now
+        const isHidden = typeof document !== "undefined" && document.hidden
+        // Clamp per-frame delta during lag spikes so ult frames play smoothly instead of skipping or vanishing;
+        // keep a wall-clock safety cap so backgrounded tabs never leave a stuck overlay.
+        const dt = isHidden ? rawDt : Math.min(rawDt, 55)
+        u.elapsedMs += dt
+        const wallExpired = now - u.startMs > u.durationMs * 2.5
+        const p = Math.max(0, u.elapsedMs / Math.max(1, u.durationMs))
+        if (p >= 1 || wallExpired || isHidden) {
           ultRef.current = null
         } else {
           const env = p < 0.14 ? p / 0.14 : p > 0.82 ? Math.max(0, (1 - p) / 0.18) : 1
@@ -789,6 +803,8 @@ export const CombatArenaCanvas = forwardRef<CombatArenaCanvasHandle, CombatArena
             secondaryColor: u.secondaryColor,
             casterX: u.casterX,
             casterY: u.casterY,
+            casterW: u.casterW,
+            casterH: u.casterH,
             targetX: u.targetX,
             targetY: u.targetY,
             targets: u.targets,
@@ -797,6 +813,8 @@ export const CombatArenaCanvas = forwardRef<CombatArenaCanvasHandle, CombatArena
             p,
             env,
             impactStartRatio: u.impactStartRatio,
+            elapsedMs: u.elapsedMs,
+            durationMs: u.durationMs,
             cssW,
             cssH,
             uScale,
@@ -1852,8 +1870,8 @@ export const CombatArenaCanvas = forwardRef<CombatArenaCanvasHandle, CombatArena
 
     playUltCutscene(req: ArenaUltCutsceneRequest) {
       if (isMotionDisabled()) return
-      preloadUltSpriteSheet(req.heroUltId, req.theme)
-      setTimeout(() => prewarmUltSpriteTint(req.heroUltId, req.color, req.theme), 0)
+      preloadUltSpriteSheet(req.heroUltId, req.theme, true)
+      prewarmUltSpriteTint(req.heroUltId, req.color, req.theme)
       syncSize()
       const now = performance.now()
       const dur = Math.max(450, Math.min(4000, req.durationMs ?? 1280))
@@ -1867,11 +1885,15 @@ export const CombatArenaCanvas = forwardRef<CombatArenaCanvasHandle, CombatArena
         color: req.color,
         casterX: req.casterX,
         casterY: req.casterY,
+        casterW: req.casterW,
+        casterH: req.casterH,
         targetX: req.targetX ?? 0,
         targetY: req.targetY ?? 0,
         targets: req.targets,
         casterSide: req.casterSide,
         startMs: now,
+        lastTickMs: now,
+        elapsedMs: 0,
         durationMs: dur,
         impactStartRatio: req.impactStartRatio,
         seed: Math.random(),

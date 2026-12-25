@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
+import { memo, useState, useRef, useEffect } from "react"
 import { useGameSelector, useGameActions, BLESSINGS, PACTS, ALL_BLESSINGS_BY_ID } from "@/lib/game/state/store"
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
 import type { BlessingPact } from "@/lib/game/data/blessings"
@@ -96,7 +96,7 @@ function RollPanel() {
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-[#7ab6e8]/45 bg-[#121828]/90 p-2.5 flex items-center gap-2.5">
               <div className="size-10 rounded-full bg-[#7ab6e8]/12 border border-[#7ab6e8]/45 flex items-center justify-center shrink-0 p-1">
-                <img src="/images/currency_blessing.png" alt="Mảnh Thiên Thần" className="w-full h-full object-contain drop-shadow-[0_1px_6px_rgba(245,222,155,0.45)]" draggable={false} />
+                <img decoding="async" loading="lazy" src="/images/currency_blessing.png" alt="Mảnh Thiên Thần" className="w-full h-full object-contain" draggable={false} />
               </div>
               <div>
                 <div className="font-display text-lg font-black text-[#f4ecd8] tabular-nums">{blessingShards ?? 0}</div>
@@ -105,7 +105,7 @@ function RollPanel() {
             </div>
             <div className="rounded-xl border border-[#e0715b]/45 bg-[#1d1420]/90 p-2.5 flex items-center gap-2.5">
               <div className="size-10 rounded-full bg-[#e0715b]/12 border border-[#e0715b]/45 flex items-center justify-center shrink-0 p-1">
-                <img src="/images/currency_pact.png" alt="Mảnh Ác Quỷ" className="w-full h-full object-contain drop-shadow-[0_1px_6px_rgba(235,88,88,0.48)]" draggable={false} />
+                <img decoding="async" loading="lazy" src="/images/currency_pact.png" alt="Mảnh Ác Quỷ" className="w-full h-full object-contain" draggable={false} />
               </div>
               <div>
                 <div className="font-display text-lg font-black text-[#f4ecd8] tabular-nums">{pactShards ?? 0}</div>
@@ -169,7 +169,7 @@ function RollPanel() {
   )
 }
 
-function BlessingCard({
+const BlessingCard = memo(function BlessingCard({
   bp,
   selectedHeroUid,
 }: {
@@ -178,17 +178,17 @@ function BlessingCard({
 }) {
   const { equipBlessingPact } = useGameActions()
   const { playSound } = useSound()
-  const state = useGameSelector(s => s)
+  const currentShards = useGameSelector(s => (bp.kind === "blessing" ? s.blessingShards : s.pactShards) ?? 0)
+  const team = useGameSelector(s => s.team)
+  const heroes = useGameSelector(s => s.heroes)
   const [expanded, setExpanded] = useState(false)
 
   const isBlessing = bp.kind === "blessing"
-  const shardKey = isBlessing ? "blessingShards" : "pactShards"
-  const currentShards = state[shardKey] ?? 0
   const canAfford = currentShards >= bp.shardCost
 
-  const teamUids = state.team.filter(Boolean) as string[]
-  const equippedOn = state.heroes.find(h => teamUids.includes(h.uid) && h.blessingPactId === bp.id)
-  const selectedHero = selectedHeroUid ? state.heroes.find(h => h.uid === selectedHeroUid) : null
+  const teamUids = team.filter(Boolean) as string[]
+  const equippedOn = heroes.find(h => teamUids.includes(h.uid) && h.blessingPactId === bp.id)
+  const selectedHero = selectedHeroUid ? heroes.find(h => h.uid === selectedHeroUid) : null
   const alreadyOnSelected = selectedHero?.blessingPactId === bp.id
 
   function handleEquip() {
@@ -311,7 +311,7 @@ function BlessingCard({
       </div>
     </div>
   )
-}
+})
 
 function HeroSelector({
   selectedUid,
@@ -368,17 +368,13 @@ function HeroSelector({
               onClick={() => { playSound("ui_click"); onSelect(hero.uid) }}
             >
               {avatarSrc && (
-                <div
-                  className={cn(
-                    "size-10 rounded-full overflow-hidden border bg-[#0e101a]",
-                    isSelected ? "border-[#e2b154]" : "border-[#c79a4b]/35"
-                  )}
-                >
-                  <img
+                <div className="relative flex h-12 w-12 items-end justify-center">
+                  <span className="octo-sprite-shadow h-1.5 w-9 bottom-0" aria-hidden />
+                  <img decoding="async" loading="lazy"
                     src={avatarSrc}
                     alt={tpl.name}
                     referrerPolicy="no-referrer"
-                    className={getHeroAvatarImgClass(hero.templateId)}
+                    className={getHeroAvatarImgClass(hero.templateId, "relative z-10 octo-sprite-drop")}
                   />
                 </div>
               )}
@@ -415,16 +411,16 @@ function BlessingListPanel({ selectedHeroUid }: { selectedHeroUid: string | null
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs font-medium text-[#ede6d6] drop-shadow-[0_1px_5px_rgba(8,13,21,0.88)]">Bậc:</span>
+        <span className="text-xs font-medium text-[#ede6d6] [text-shadow:0_1px_5px_rgba(8,13,21,0.88)]">Bậc:</span>
         {([null, 1, 2, 3] as const).map(t => (
           <button
             key={String(t)}
             onClick={() => { playSound("ui_click"); setTierFilter(t) }}
             className={cn(
-              "text-[11px] px-2.5 py-0.5 rounded-full border backdrop-blur-sm transition-colors cursor-pointer",
+              "text-[11px] px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer",
               tierFilter === t
-                ? "bg-[#23415c]/88 text-[#bce0ff] border-[#8cc6f2]/70 font-semibold shadow-sm"
-                : "bg-[#162130]/76 border-[#f1e5c6]/28 text-[#e5dfd0] hover:bg-[#1f2e42]/86 hover:border-[#f1e5c6]/56"
+                ? "bg-[#23415c]/95 text-[#bce0ff] border-[#8cc6f2]/70 font-semibold shadow-sm"
+                : "bg-[#162130]/90 border-[#f1e5c6]/28 text-[#e5dfd0] hover:bg-[#1f2e42] hover:border-[#f1e5c6]/56"
             )}
           >
             {t === null ? "Tất Cả" : TIER_LABEL[t]}
@@ -433,7 +429,9 @@ function BlessingListPanel({ selectedHeroUid }: { selectedHeroUid: string | null
       </div>
       <div className="grid md:grid-cols-2 gap-2.5">
         {filtered.map(bp => (
-          <BlessingCard key={bp.id} bp={bp} selectedHeroUid={selectedHeroUid} />
+          <div key={bp.id} className="perf-grid-item">
+            <BlessingCard bp={bp} selectedHeroUid={selectedHeroUid} />
+          </div>
         ))}
       </div>
     </div>
@@ -448,16 +446,16 @@ function PactListPanel({ selectedHeroUid }: { selectedHeroUid: string | null }) 
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-xs font-medium text-[#ede6d6] drop-shadow-[0_1px_5px_rgba(8,13,21,0.88)]">Bậc:</span>
+        <span className="text-xs font-medium text-[#ede6d6] [text-shadow:0_1px_5px_rgba(8,13,21,0.88)]">Bậc:</span>
         {([null, 1, 2, 3] as const).map(t => (
           <button
             key={String(t)}
             onClick={() => { playSound("ui_click"); setTierFilter(t) }}
             className={cn(
-              "text-[11px] px-2.5 py-0.5 rounded-full border backdrop-blur-sm transition-colors cursor-pointer",
+              "text-[11px] px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer",
               tierFilter === t
-                ? "bg-[#4f2424]/88 text-[#ffc6ba] border-[#e88a78]/70 font-semibold shadow-sm"
-                : "bg-[#162130]/76 border-[#f1e5c6]/28 text-[#e5dfd0] hover:bg-[#1f2e42]/86 hover:border-[#f1e5c6]/56"
+                ? "bg-[#4f2424]/95 text-[#ffc6ba] border-[#e88a78]/70 font-semibold shadow-sm"
+                : "bg-[#162130]/90 border-[#f1e5c6]/28 text-[#e5dfd0] hover:bg-[#1f2e42] hover:border-[#f1e5c6]/56"
             )}
           >
             {t === null ? "Tất Cả" : TIER_LABEL[t]}
@@ -466,7 +464,9 @@ function PactListPanel({ selectedHeroUid }: { selectedHeroUid: string | null }) 
       </div>
       <div className="grid md:grid-cols-2 gap-2.5">
         {filtered.map(bp => (
-          <BlessingCard key={bp.id} bp={bp} selectedHeroUid={selectedHeroUid} />
+          <div key={bp.id} className="perf-grid-item">
+            <BlessingCard bp={bp} selectedHeroUid={selectedHeroUid} />
+          </div>
         ))}
       </div>
     </div>
@@ -474,7 +474,8 @@ function PactListPanel({ selectedHeroUid }: { selectedHeroUid: string | null }) 
 }
 
 export function BlessingPactTab() {
-  const state = useGameSelector(s => s)
+  const blessingShards = useGameSelector(s => s.blessingShards ?? 0)
+  const pactShards = useGameSelector(s => s.pactShards ?? 0)
   const { playSound } = useSound()
   const [selectedHeroUid, setSelectedHeroUid] = useState<string | null>(null)
 
@@ -487,9 +488,9 @@ export function BlessingPactTab() {
         icon={<Sparkles className="size-4" />}
         right={
           <div className="flex flex-wrap items-center gap-2 text-xs rounded-lg border border-[#c79a4b]/35 bg-[#151824]/90 px-3 py-1.5 tabular-nums">
-            <span className="text-[#7ab6e8] font-semibold">Thiên Thần: {state.blessingShards ?? 0}</span>
+            <span className="text-[#7ab6e8] font-semibold">Thiên Thần: {blessingShards}</span>
             <span className="text-[#c79a4b]/45" aria-hidden>·</span>
-            <span className="text-[#e0715b] font-semibold">Ác Quỷ: {state.pactShards ?? 0}</span>
+            <span className="text-[#e0715b] font-semibold">Ác Quỷ: {pactShards}</span>
           </div>
         }
       />

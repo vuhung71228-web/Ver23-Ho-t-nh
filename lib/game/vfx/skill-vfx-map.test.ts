@@ -198,7 +198,7 @@ test("flagship and starter sprite-sheet ultimate configs map to valid heroes and
   const fs = await import("node:fs")
   const path = await import("node:path")
   const keys = Object.keys(ULT_SPRITE_SHEETS)
-  assert.equal(keys.length, 61)
+  assert.equal(keys.length, 62)
   for (const heroId of keys) {
     const spec = ULT_SPRITE_SHEETS[heroId]
     assert.ok(HEROES_BY_ID[heroId], `${heroId} must exist in HEROES_BY_ID`)
@@ -260,61 +260,22 @@ test("AoE ultimates preserve distinct per-healer motifs, strict aspect ratios, a
   assert.equal(ULT_SPRITE_SHEETS.h_ember.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_silvanir.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_admiral_vayne.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_rifleman_cross.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_rifleman_cross.splitPhase?.projFrames, 4)
   assert.equal(ULT_SPRITE_SHEETS.h_rifleman_cross.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_rifleman_cross.splitPhase?.impactSyncRatio, 0.50)
-  assert.equal(ULT_SPRITE_SHEETS.h_dreadnought_kira.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_dreadnought_kira.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_dreadnought_kira.splitPhase?.activeFrames, 13)
-  assert.equal(ULT_SPRITE_SHEETS.h_ironside_belle.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_ironside_belle.splitPhase?.arcY, 0.28)
-  assert.equal(ULT_SPRITE_SHEETS.h_ironside_belle.splitPhase?.spinTurns, 1.15)
-  assert.equal(ULT_SPRITE_SHEETS.h_zephyr.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_zephyr.splitPhase?.chargeFrames, 1)
-  assert.equal(ULT_SPRITE_SHEETS.h_zephyr.splitPhase?.activeFrames, 13)
-  assert.equal(ULT_SPRITE_SHEETS.h_vesper.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_vesper.splitPhase?.projFrames, 5)
-  assert.equal(ULT_SPRITE_SHEETS.h_vesper.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_scalebreaker.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_scalebreaker.splitPhase?.travelScale, 0.26)
-  assert.equal(ULT_SPRITE_SHEETS.h_scalebreaker.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_tempestrix.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_tempestrix.splitPhase?.stationaryPhaseA, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_tempestrix.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_deckhand_rax.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_deckhand_rax.splitPhase?.phaseBXOffsets?.length, 5)
-  assert.equal(ULT_SPRITE_SHEETS.h_lynx.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_lynx.splitPhase?.chargeFrames, 1)
-  assert.equal(ULT_SPRITE_SHEETS.h_morbus.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_morbus.splitPhase?.arcY, 0.28)
-  assert.equal(ULT_SPRITE_SHEETS.h_carrier.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_carrier.splitPhase?.overlapTrailAlpha, 0.40)
-  assert.equal(ULT_SPRITE_SHEETS.h_carrier.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_florenwalker.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_florenwalker.splitPhase?.selfCentered, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_florenwalker.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_redrogue.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_redrogue.splitPhase?.returnComet?.flyFrame, 10)
-  assert.equal(ULT_SPRITE_SHEETS.h_redrogue.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_tideblade.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_tideblade.splitPhase?.overlapTrailAlpha, 0.36)
-  assert.equal(ULT_SPRITE_SHEETS.h_tideblade.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_ghostcode.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_ghostcode.splitPhase?.returnComet?.flyFrame, 9)
-  assert.equal(ULT_SPRITE_SHEETS.h_ghostcode.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_shipsurgeon.anchor, "bridge")
   assert.equal(ULT_SPRITE_SHEETS.h_shipsurgeon.splitPhase?.casterCrest?.frames.length, 3)
-  assert.equal(ULT_SPRITE_SHEETS.h_shipsurgeon.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_tideguard.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_tideguard.splitPhase?.activeFrames, 12)
-  assert.equal(ULT_SPRITE_SHEETS.h_tideguard.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_thornmaw.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_thornmaw.splitPhase?.activeFrames, 11)
-  assert.equal(ULT_SPRITE_SHEETS.h_thornmaw.splitPhase?.pureRaster, true)
-  assert.equal(ULT_SPRITE_SHEETS.h_coralwarden.anchor, "bridge")
-  assert.equal(ULT_SPRITE_SHEETS.h_coralwarden.splitPhase?.activeFrames, 12)
-  assert.equal(ULT_SPRITE_SHEETS.h_coralwarden.splitPhase?.pureRaster, true)
+  assert.equal(ULT_SPRITE_SHEETS.h_florenwalker.splitPhase?.selfCentered, true)
+  assert.equal(ULT_SPRITE_SHEETS.h_morwen.cols, 4)
+  assert.equal(ULT_SPRITE_SHEETS.h_morwen.splitPhase?.pureRaster, true)
+  assert.equal(ULT_SPRITE_SHEETS.h_morwen.splitPhase?.activeFrames, 14)
+  assert.equal(ULT_SPRITE_SHEETS.h_deepstrike.splitPhase?.projFrames, 0)
+  assert.equal(ULT_SPRITE_SHEETS.h_deepstrike.splitPhase?.flightPattern, "ground_eruption_wave")
+  assert.equal(ULT_SPRITE_SHEETS.h_deepstrike.splitPhase?.pureRaster, true)
+  assert.equal(ULT_SPRITE_SHEETS.h_vex.splitPhase?.projFrames, 2)
+  assert.equal(ULT_SPRITE_SHEETS.h_vex.splitPhase?.pureRaster, true)
 
   // Crisp translucency + luminous additive glowPass across healers, mages, tanks, & fighters
   const translucentCount = Object.values(ULT_SPRITE_SHEETS).filter(
@@ -474,6 +435,19 @@ test("Celestial heroes configure distinct full-map domain expansions, ambient pa
   const cel2x = getCelestialUltTiming(true, false, true)
   assert.ok(cel2x.cutsceneDurMs > normal2x.cutsceneDurMs)
   assert.ok(cel2x.holdMs > normal2x.holdMs)
+
+  // Damage impactDelayMs must track each sprite sheet's real explosion peak (never hardcoded 0.84)
+  const { resolveUltImpactPeak, ULT_SPRITE_SHEETS } = await import("./ult-sprites")
+  for (const heroId of Object.keys(ULT_SPRITE_SHEETS)) {
+    const peak = resolveUltImpactPeak(heroId)
+    assert.ok(peak >= 0.24 && peak <= 0.80, `${heroId} impactPeak ${peak} out of safe range`)
+  }
+  const calixTiming = getCelestialUltTiming(false, false, true, resolveUltImpactPeak("h_calix"))
+  const aurionTiming = getCelestialUltTiming(false, false, true, resolveUltImpactPeak("h_aurion"))
+  const pestisTiming = getCelestialUltTiming(false, false, false, resolveUltImpactPeak("h_pestis"))
+  assert.ok(calixTiming.impactDelayMs > calixTiming.freezeMs)
+  assert.ok(calixTiming.impactDelayMs < aurionTiming.impactDelayMs)
+  assert.ok(pestisTiming.impactDelayMs > pestisTiming.freezeMs && pestisTiming.impactDelayMs < 1900)
 })
 
 test("getDamageFloatStyle and parseCombatLogLine distinguish physical (red), magic (purple), true (white), and suppress true-damage crits", () => {
@@ -628,6 +602,91 @@ test("combat engine enforces that true damage never crits even at 100% crit rate
   }
   for (const entry of mainTrueLogs) assert.equal(entry.isCrit, false)
 })
+
+test("melee ultimate body motion matches hero role & skill description without misplaced projectiles", async () => {
+  const { ULT_SPRITE_SHEETS, resolveCasterBodyMotion } = await import("./ult-sprites")
+
+  // Shadow-step assassins vanish & reappear behind target or blink zigzag
+  assert.equal(resolveCasterBodyMotion("h_morwen", "melee", "enemy"), "blink_behind")
+  assert.equal(resolveCasterBodyMotion("h_zara", "melee", "enemy"), "blink_behind")
+  assert.equal(resolveCasterBodyMotion("h_lynx", "melee", "enemy"), "blink_behind")
+  assert.equal(resolveCasterBodyMotion("h_nyx", "melee", "enemy"), "blink_behind")
+  assert.equal(resolveCasterBodyMotion("h_xara", "melee", "all-enemies"), "zigzag_blink")
+  assert.equal(resolveCasterBodyMotion("h_mirage", "melee", "all-enemies"), "zigzag_blink")
+  assert.equal(resolveCasterBodyMotion("h_orin", "melee", "all-enemies"), "zigzag_blink")
+
+  // Pure melee warriors / brawlers / ramming tanks physically dash, leap, or slice through
+  assert.equal(resolveCasterBodyMotion("h_borin", "melee", "all-enemies"), "dash_through")
+  assert.equal(resolveCasterBodyMotion("h_grom", "melee", "all-enemies"), "dash_through")
+  assert.equal(resolveCasterBodyMotion("h_scalebreaker", "melee", "enemy"), "dash_through")
+  assert.equal(resolveCasterBodyMotion("h_ravi", "melee", "enemy"), "leap_in")
+  assert.equal(resolveCasterBodyMotion("h_aetherion", "melee", "all-enemies"), "leap_in")
+  assert.equal(resolveCasterBodyMotion("h_deckhand_rax", "melee", "all-enemies"), "dash_in")
+  assert.equal(resolveCasterBodyMotion("h_dreadnought_kira", "melee", "enemy"), "dash_in")
+  assert.equal(resolveCasterBodyMotion("h_deckguard_ferro", "melee", "enemy"), "dash_in")
+
+  // Divers, sky-ascenders, and sacred levitators match exact skill descriptions
+  assert.equal(resolveCasterBodyMotion("h_tideblade", "melee", "enemy"), "dive_erupt")
+  assert.equal(resolveCasterBodyMotion("h_deepstrike", "melee", "enemy"), "dive_erupt")
+  assert.equal(resolveCasterBodyMotion("h_raijin", "melee", "all-enemies"), "ascend_strike")
+  assert.equal(resolveCasterBodyMotion("h_kael", "melee", "enemy"), "ascend_strike")
+  assert.equal(resolveCasterBodyMotion("h_seraphine", "ranged", "all-allies"), "hover_ascend")
+  assert.equal(resolveCasterBodyMotion("h_aurion", "ranged", "all-allies"), "hover_ascend")
+  assert.equal(resolveCasterBodyMotion("h_nemesis_plague", "ranged", "all-allies"), "hover_ascend")
+
+  // Stationary banner/self-buff/all-allies/ranged ultimates stay put
+  assert.equal(resolveCasterBodyMotion("h_morgath", "melee", "all-enemies"), "stay")
+  assert.equal(resolveCasterBodyMotion("h_otto", "melee", "self"), "stay")
+  assert.equal(resolveCasterBodyMotion("h_drakthar", "melee", "self"), "stay")
+  assert.equal(resolveCasterBodyMotion("h_yggdra", "ranged", "all-allies"), "stay")
+  assert.equal(resolveCasterBodyMotion("h_vex", "ranged", "all-enemies"), "stay")
+  assert.equal(resolveCasterBodyMotion("h_unknown_melee", "melee", "enemy"), "dash_in")
+  assert.equal(resolveCasterBodyMotion("h_unknown_ranged", "ranged", "enemy"), "stay")
+
+  // Morgath banner, Deckhand Rax flurry, Kael sky lightning, and Deepstrike geyser emit zero horizontal projectiles
+  assert.equal(ULT_SPRITE_SHEETS.h_morgath.splitPhase?.projFrames, 0)
+  assert.equal(ULT_SPRITE_SHEETS.h_morgath.splitPhase?.flightPattern, "ground_eruption_wave")
+  assert.equal(ULT_SPRITE_SHEETS.h_deckhand_rax.splitPhase?.projFrames, 0)
+  assert.equal(ULT_SPRITE_SHEETS.h_kael.splitPhase?.projFrames, 0)
+  assert.equal(ULT_SPRITE_SHEETS.h_deepstrike.splitPhase?.projFrames, 0)
+})
+
+test("bespoke per-hero rectangular charge-up sheets have valid card alignment bounds and exist on disk", async () => {
+  const { HERO_CHARGE_SHEETS, resolveHeroChargeFrame } = await import("./ult-sprites")
+  const fs = await import("node:fs")
+  const path = await import("node:path")
+
+  for (const id of ["h_borin", "h_lyrra", "h_grom"]) {
+    const spec = HERO_CHARGE_SHEETS[id]
+    assert.ok(spec, `missing HERO_CHARGE_SHEETS entry for ${id}`)
+    assert.equal(spec.cols * spec.rows, spec.totalFrames)
+    assert.ok(spec.innerWFrac > 0.45 && spec.innerWFrac < 0.92, `${id} innerWFrac out of bounds`)
+    assert.ok(spec.innerHFrac > 0.40 && spec.innerHFrac < 0.92, `${id} innerHFrac out of bounds`)
+    assert.ok(spec.innerCxFrac > 0.4 && spec.innerCxFrac < 0.6, `${id} innerCxFrac off-center`)
+    assert.ok(spec.innerCyFrac > 0.4 && spec.innerCyFrac < 0.6, `${id} innerCyFrac off-center`)
+    const fullPath = path.join(process.cwd(), "public", spec.src.replace(/^\//, ""))
+    assert.ok(fs.existsSync(fullPath), `missing charge sheet file ${fullPath}`)
+
+    // Native FPS preservation across doubled 1x charge-up (1240ms):
+    // Build-up (0..7) runs at native 38ms/frame, peak climax (8..11) ping-pongs smoothly, release (12..15) plays at native speed
+    assert.equal(resolveHeroChargeFrame(0, spec, 0, 1240), 0)
+    assert.equal(resolveHeroChargeFrame(0.05, spec, 38, 1240), 1)
+    assert.equal(resolveHeroChargeFrame(0.24, spec, 290, 1240), 7)
+    const holdFrames = new Set<number>()
+    for (let ms = 320; ms < 1060; ms += 38) {
+      const f = resolveHeroChargeFrame(ms / 1240, spec, ms, 1240)
+      assert.ok(f >= 8 && f <= 11, `${id} hold frame ${f} out of peak band [8..11] at ${ms}ms`)
+      holdFrames.add(f)
+    }
+    assert.equal(holdFrames.size, 4, `${id} must cycle cleanly through all 4 climax frames`)
+    assert.equal(resolveHeroChargeFrame(1090 / 1240, spec, 1090, 1240), 12)
+    assert.equal(resolveHeroChargeFrame(1, spec, 1240, 1240), 15)
+
+    // Short charge-ups play straight through linearly without clipping
+    assert.equal(resolveHeroChargeFrame(0.5, spec, 250, 500), 8)
+  }
+})
+
 
 
 

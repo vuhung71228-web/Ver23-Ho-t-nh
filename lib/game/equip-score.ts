@@ -1,5 +1,5 @@
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
-import { ITEMS_BY_ID } from "@/lib/game/data/items"
+import { getUniqueItemPassiveKey, ITEMS_BY_ID } from "@/lib/game/data/items"
 import { rarityRank } from "@/lib/game/data/rarity"
 import { computeHeroStats } from "@/lib/game/engine/combat"
 import type { HeroProgressionContext } from "@/lib/game/progression"
@@ -7,6 +7,7 @@ import type {
   EquipSlot,
   HeroTemplate,
   InventoryItem,
+  ItemTemplate,
   OwnedHero,
   StatKey,
   Stats,
@@ -26,6 +27,8 @@ const STAT_META: Array<{ key: StatKey; label: string; isPct: boolean }> = [
   { key: "def", label: "Giáp", isPct: false },
   { key: "res", label: "Kháng", isPct: false },
   { key: "spd", label: "Tốc", isPct: false },
+  { key: "asp", label: "Tốc đánh", isPct: false },
+  { key: "cdr", label: "Hồi chiêu", isPct: false },
   { key: "crit", label: "Chí mạng", isPct: true },
   { key: "critDmg", label: "ST CM", isPct: true },
   { key: "acc", label: "Chính xác", isPct: true },
@@ -44,6 +47,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
     def: 0.9,
     res: 0.9,
     spd: 2.2,
+    asp: 2.2,
+    cdr: 2.0,
     crit: 8,
     critDmg: 1.5,
     acc: 2.5,
@@ -61,6 +66,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         atk: 0.45,
         mag: 0.35,
         spd: 1.6,
+        asp: 1.0,
+        cdr: 2.2,
         crit: 2.5,
         critDmg: 0.5,
         eva: 4.0,
@@ -75,6 +82,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         def: 0.8,
         res: 1.15,
         spd: 2.6,
+        asp: 0.8,
+        cdr: 3.4,
         crit: 10,
         critDmg: 2.1,
         acc: 3.5,
@@ -88,6 +97,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         res: 1.5,
         atk: 0.1,
         spd: 3.0,
+        asp: 0.8,
+        cdr: 3.6,
         crit: 4.0,
         critDmg: 0.8,
         lifesteal: 2.5,
@@ -98,6 +109,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         atk: 2.3,
         mag: 0.2,
         spd: 3.1,
+        asp: 2.5,
+        cdr: 2.2,
         crit: 13,
         critDmg: 2.5,
         lifesteal: 8.5,
@@ -110,6 +123,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         atk: 2.35,
         mag: 0.1,
         spd: 2.7,
+        asp: 3.5,
+        cdr: 1.6,
         crit: 13.5,
         critDmg: 2.6,
         acc: 4.5,
@@ -126,6 +141,8 @@ export function getHeroRoleWeights(tpl: HeroTemplate): Record<StatKey, number> {
         def: 1.35,
         res: 1.15,
         spd: 2.2,
+        asp: 2.4,
+        cdr: 2.0,
         crit: 10,
         critDmg: 1.9,
         lifesteal: 9.0,
@@ -163,6 +180,25 @@ export function computeHeroStatsWithSlot(
   return computeHeroStats(hypothetical, tpl, inventory, progression)
 }
 
+export function computeStatDiffFromStats(
+  currentStats: Stats,
+  nextStats: Stats,
+): StatDiffEntry[] {
+  const diffs: StatDiffEntry[] = []
+  for (const meta of STAT_META) {
+    const delta = Math.round((nextStats[meta.key] ?? 0) - (currentStats[meta.key] ?? 0))
+    if (delta !== 0) {
+      diffs.push({
+        key: meta.key,
+        label: meta.label,
+        delta,
+        isPct: meta.isPct,
+      })
+    }
+  }
+  return diffs
+}
+
 /**
  * Computes exact stat differences when swapping `slot` from current item to `candidateItemId`.
  */
@@ -185,20 +221,128 @@ export function computeSlotStatDiff(
     candidateInvUid,
     progression,
   )
+  return computeStatDiffFromStats(currentStats, nextStats)
+}
 
-  const diffs: StatDiffEntry[] = []
-  for (const meta of STAT_META) {
-    const delta = Math.round((nextStats[meta.key] ?? 0) - (currentStats[meta.key] ?? 0))
-    if (delta !== 0) {
-      diffs.push({
-        key: meta.key,
-        label: meta.label,
-        delta,
-        isPct: meta.isPct,
-      })
-    }
+function capForScoreStat(k: StatKey): number | null {
+  if (k === "crit") return 100
+  if (k === "critDmg") return 260
+  if (k === "eva") return 70
+  return null
+}
+
+function getPassiveWeight(item: ItemTemplate): number {
+  if (!item.passive) return 0
+  switch (item.passive.kind) {
+    case "statAmplify":
+      return 0
+    case "phoenixCore":
+    case "autoUlt":
+    case "chainLightning":
+    case "stormStrike":
+    case "frenzySword":
+    case "armorBreak":
+    case "soulDrain":
+    case "timeWarp":
+    case "echoStrike":
+    case "bloodPact":
+    case "percentHpBurn":
+    case "teamAura":
+    case "antiBurst":
+    case "edgeOfNight":
+    case "stealthOnKill":
+      return 0.18
+    case "execute":
+    case "deathMark":
+    case "mirrorShield":
+    case "manaShield":
+    case "counterstrike":
+    case "scalingPerTurn":
+    case "lifeLink":
+    case "grievousWounds":
+    case "shieldBreaker":
+    case "spellblade":
+    case "tenacity":
+      return 0.13
+    default:
+      return 0.08
   }
-  return diffs
+}
+
+export type HeroSlotScorer = {
+  scoreFor: (itemId: string, invUid?: string | null) => number
+  diffsFor: (itemId: string, invUid?: string | null) => StatDiffEntry[]
+}
+
+/**
+ * Precomputes baseline stats, role weights, heroScale, and other-slot unique passives ONCE per (hero, slot)
+ * so scoring and diffing N equipment candidates avoids O(N) redundant baseline computeHeroStats calls.
+ */
+export function createHeroSlotScorer(
+  owned: OwnedHero,
+  tpl: HeroTemplate,
+  inventory: InventoryItem[],
+  slot: EquipSlot,
+  progression?: HeroProgressionContext,
+): HeroSlotScorer {
+  const currentStats = computeHeroStats(owned, tpl, inventory, progression)
+  const baseNoSlot = computeHeroStatsWithSlot(owned, tpl, inventory, slot, null, null, progression)
+  const weights = getHeroRoleWeights(tpl)
+  const heroScale = Math.max(
+    120,
+    (baseNoSlot.hp ?? 0) * weights.hp * 0.25 +
+      (baseNoSlot.atk ?? 0) * weights.atk +
+      (baseNoSlot.mag ?? 0) * weights.mag +
+      ((baseNoSlot.def ?? 0) * weights.def + (baseNoSlot.res ?? 0) * weights.res) * 0.35,
+  )
+
+  const otherUniqueKeys = new Set<string>()
+  for (const otherSlot of ["weapon", "armor", "trinket"] as const) {
+    if (otherSlot === slot) continue
+    const otherId = owned.equipment?.[otherSlot]
+    if (!otherId) continue
+    const uk = getUniqueItemPassiveKey(ITEMS_BY_ID[otherId]?.passive)
+    if (uk) otherUniqueKeys.add(uk)
+  }
+
+  const withSlotCache = new Map<string, Stats>()
+  const getWithItem = (itemId: string, invUid?: string | null): Stats => {
+    const cacheKey = `${itemId}::${invUid ?? ""}`
+    let res = withSlotCache.get(cacheKey)
+    if (!res) {
+      res = computeHeroStatsWithSlot(owned, tpl, inventory, slot, itemId, invUid, progression)
+      withSlotCache.set(cacheKey, res)
+    }
+    return res
+  }
+
+  return {
+    scoreFor(itemId: string, invUid?: string | null): number {
+      const item = ITEMS_BY_ID[itemId]
+      if (!item) return 0
+      const withItem = getWithItem(itemId, invUid)
+      let statScore = 0
+      for (const meta of STAT_META) {
+        const cap = capForScoreStat(meta.key)
+        const before = cap !== null ? Math.min(cap, baseNoSlot[meta.key] ?? 0) : (baseNoSlot[meta.key] ?? 0)
+        const after = cap !== null ? Math.min(cap, withItem[meta.key] ?? 0) : (withItem[meta.key] ?? 0)
+        statScore += (after - before) * weights[meta.key]
+      }
+      const uniqueKey = getUniqueItemPassiveKey(item.passive)
+      const hasDuplicateUnique = !!uniqueKey && otherUniqueKeys.has(uniqueKey)
+      const relevance = Math.min(1, Math.max(0, statScore) / (heroScale * 0.12))
+      const tierFactor = 1 + rarityRank(item.rarity) * 0.04
+      const passiveBonus = hasDuplicateUnique
+        ? 0
+        : heroScale * getPassiveWeight(item) * tierFactor * relevance
+      const rarityBonus = heroScale * (rarityRank(item.rarity) + 1) * 0.012 * relevance
+      return Math.round(statScore + passiveBonus + rarityBonus)
+    },
+    diffsFor(itemId: string, invUid?: string | null): StatDiffEntry[] {
+      const nextStats = getWithItem(itemId, invUid)
+      return computeStatDiffFromStats(currentStats, nextStats)
+    },
+  }
 }
 
 /**
@@ -222,22 +366,14 @@ export function scoreItemForHero(
   const weights = getHeroRoleWeights(tpl)
 
   let statScore = 0
-  const capFor = (k: StatKey): number | null => {
-    if (k === "crit") return 100
-    if (k === "critDmg") return 260
-    if (k === "eva") return 70
-    return null
-  }
   for (const meta of STAT_META) {
-    const cap = capFor(meta.key)
+    const cap = capForScoreStat(meta.key)
     const before = cap !== null ? Math.min(cap, baseNoSlot[meta.key] ?? 0) : (baseNoSlot[meta.key] ?? 0)
     const after = cap !== null ? Math.min(cap, withItem[meta.key] ?? 0) : (withItem[meta.key] ?? 0)
     const delta = after - before
     statScore += delta * weights[meta.key]
   }
 
-  // Value unique equipment passives & rarity tier proportionally to the hero's combat scale.
-  // Note: statAmplify is already included in computeHeroStats -> statScore, so weight it 0 here.
   const heroScale = Math.max(
     120,
     (baseNoSlot.hp ?? 0) * weights.hp * 0.25 +
@@ -246,50 +382,25 @@ export function scoreItemForHero(
       ((baseNoSlot.def ?? 0) * weights.def + (baseNoSlot.res ?? 0) * weights.res) * 0.35,
   )
 
-  let passiveWeight = 0
-  if (item.passive) {
-    switch (item.passive.kind) {
-      case "statAmplify":
-        passiveWeight = 0
-        break
-      case "phoenixCore":
-      case "autoUlt":
-      case "chainLightning":
-      case "stormStrike":
-      case "frenzySword":
-      case "armorBreak":
-      case "soulDrain":
-      case "timeWarp":
-      case "echoStrike":
-      case "bloodPact":
-      case "percentHpBurn":
-      case "teamAura":
-      case "antiBurst":
-        passiveWeight = 0.18
-        break
-      case "execute":
-      case "deathMark":
-      case "mirrorShield":
-      case "manaShield":
-      case "counterstrike":
-      case "scalingPerTurn":
-      case "lifeLink":
-      case "grievousWounds":
-      case "shieldBreaker":
-      case "spellblade":
-      case "tenacity":
-        passiveWeight = 0.13
-        break
-      default:
-        passiveWeight = 0.08
-        break
-    }
-  }
+  const passiveWeight = getPassiveWeight(item)
+
+  // Unique passive kinds do NOT stack on the same hero — zero out duplicate passive bonus
+  const uniqueKey = getUniqueItemPassiveKey(item.passive)
+  const hasDuplicateUniqueInOtherSlot =
+    !!uniqueKey &&
+    (["weapon", "armor", "trinket"] as const).some((otherSlot) => {
+      if (otherSlot === slot) return false
+      const otherId = owned.equipment?.[otherSlot]
+      if (!otherId) return false
+      return getUniqueItemPassiveKey(ITEMS_BY_ID[otherId]?.passive) === uniqueKey
+    })
 
   // Gate passive value when the item's raw stats are off-role for this hero
   const relevance = Math.min(1, Math.max(0, statScore) / (heroScale * 0.12))
   const tierFactor = 1 + rarityRank(item.rarity) * 0.04
-  const passiveBonus = heroScale * passiveWeight * tierFactor * relevance
+  const passiveBonus = hasDuplicateUniqueInOtherSlot
+    ? 0
+    : heroScale * passiveWeight * tierFactor * relevance
   const rarityBonus = heroScale * (rarityRank(item.rarity) + 1) * 0.012 * relevance
 
   return Math.round(statScore + passiveBonus + rarityBonus)
@@ -344,6 +455,13 @@ export function getHeroGearStatus(
     }
   }
 
+  // Track items already equipped on THIS hero so we don't suggest the same copy twice
+  const ownEquippedInvUids = new Set<string>()
+  for (const sl of ["weapon", "armor", "trinket"] as const) {
+    const u = hero.equipmentInvUid?.[sl]
+    if (u) ownEquippedInvUids.add(u)
+  }
+
   let emptySlotsWithBag = 0
   let betterUpgrades = 0
 
@@ -356,8 +474,9 @@ export function getHeroGearStatus(
 
     const candidates = inventory.filter((inv) => {
       const it = ITEMS_BY_ID[inv.itemId]
-      if (!it || it.kind !== "equip" || it.slot !== slot) return false
+      if (!it || it.kind !== "equip") return false
       if (usedInvUids.has(inv.uid)) return false
+      if (ownEquippedInvUids.has(inv.uid) && inv.uid !== curInvUid) return false
       if (!inv.innate && !inv.rolledStats && !inv.rolledStatMult && usedLegacyItemIds.has(inv.itemId)) return false
       if (curInvUid && inv.uid === curInvUid) return false
       return true

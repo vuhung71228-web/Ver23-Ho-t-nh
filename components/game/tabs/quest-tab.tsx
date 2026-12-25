@@ -123,7 +123,7 @@ function QuestCard({ quest }: { quest: Quest }) {
   return (
     <div
       className={cn(
-        "relative rounded-xl border p-3.5 transition-all duration-200 flex flex-col justify-between",
+        "perf-row-item relative rounded-xl border p-3.5 transition-all duration-200 flex flex-col justify-between",
         claimed
           ? "bg-[#121522]/45 border-[#c79a4b]/15 opacity-55"
           : completed

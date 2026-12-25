@@ -23,7 +23,6 @@ import {
   performBasicAttack,
   performSkill,
   aiChooseAction,
-  resolvePlayerTarget,
   xpToNextLevel,
   playerXpToNextLevel,
   _uid as uid,
@@ -34,6 +33,7 @@ import {
   performAIRowChange,
   stepTrainingDummyTurn,
 } from "@/lib/game/engine/combat"
+import { getLockedTargetUid } from "@/lib/game/engine/targeting"
 import {
   buildTrainingCombatState,
   clearTrainingUnitsInCombat,
@@ -1326,6 +1326,24 @@ function reducer(state: GameState, action: Action): GameState {
           const newEquip = { ...h.equipment }
           const newEquipInvUid = { ...(h.equipmentInvUid ?? {}) }
           if (action.itemId) {
+            // Disallow equipping two copies of the exact same item ID on the same hero
+            // (moving the exact same inventory copy to another slot remains allowed).
+            const hasDuplicateItemId = (["weapon", "armor", "trinket"] as const).some((sl) => {
+              if (sl === action.slot) return false
+              if (newEquip[sl] !== action.itemId) return false
+              if (action.invUid && newEquipInvUid[sl] === action.invUid) return false
+              return true
+            })
+            if (hasDuplicateItemId) return h
+            // If this exact inventory copy is already worn in another slot on the same hero, move it
+            if (action.invUid) {
+              for (const sl of ["weapon", "armor", "trinket"] as const) {
+                if (sl !== action.slot && newEquipInvUid[sl] === action.invUid) {
+                  delete newEquip[sl]
+                  delete newEquipInvUid[sl]
+                }
+              }
+            }
             newEquip[action.slot] = action.itemId
             newEquipInvUid[action.slot] = action.invUid ?? undefined
           } else {
@@ -2528,7 +2546,7 @@ type GameActions = {
   setReserveRow: (slot: number, row: BattleRow) => void
   // Combat actions
   combatChooseSkill: (skillIndex: 0 | 1 | 2, targetUid: string | null) => void
-  combatBasicAttack: (targetUid: string) => void
+  combatBasicAttack: (targetUid?: string) => void
   combatUsePotion: (inventoryItemUid: string, targetUid: string) => void
   combatFlee: () => void
   combatSkipTurn: () => void
@@ -3189,13 +3207,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const progression = { clearedStage: state.clearedStage ?? 0, accountLevel: state.level ?? 1 }
     const slots: EquipSlot[] = ["weapon", "armor", "trinket"]
+    const workingHero: OwnedHero = {
+      ...owned,
+      equipment: { ...owned.equipment },
+      equipmentInvUid: { ...(owned.equipmentInvUid ?? {}) },
+    }
+    const chosenInvUids = new Set<string>()
+    const chosenItemIds = new Set<string>()
+    for (const sl of slots) {
+      const u = workingHero.equipmentInvUid?.[sl]
+      if (u) chosenInvUids.add(u)
+      const id = workingHero.equipment?.[sl]
+      if (id) chosenItemIds.add(id)
+    }
     let upgradedCount = 0
 
     for (const slot of slots) {
-      const curItemId = owned.equipment?.[slot] ?? null
-      const curInvUid = owned.equipmentInvUid?.[slot] ?? null
+      const curItemId = workingHero.equipment?.[slot] ?? null
+      const curInvUid = workingHero.equipmentInvUid?.[slot] ?? null
       const curScore = curItemId
-        ? scoreItemForHero(owned, tpl, state.inventory, slot, curItemId, curInvUid, progression)
+        ? scoreItemForHero(workingHero, tpl, state.inventory, slot, curItemId, curInvUid, progression)
         : -1
 
       const candidateEntries = state.inventory.filter((i) => {
@@ -3203,8 +3234,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         return (
           it &&
           it.kind === "equip" &&
-          it.slot === slot &&
           !usedInvUids.has(i.uid) &&
+          !(chosenInvUids.has(i.uid) && i.uid !== curInvUid) &&
+          !(chosenItemIds.has(i.itemId) && i.itemId !== curItemId) &&
           !(!i.innate && !i.rolledStats && !i.rolledStatMult && usedLegacyItemIds.has(i.itemId))
         )
       })
@@ -3213,7 +3245,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const scored = candidateEntries
         .map((entry) => ({
           entry,
-          score: scoreItemForHero(owned, tpl, state.inventory, slot, entry.itemId, entry.uid, progression),
+          score: scoreItemForHero(workingHero, tpl, state.inventory, slot, entry.itemId, entry.uid, progression),
         }))
         .sort((a, b) => b.score - a.score)
 
@@ -3222,6 +3254,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       // Never replace current item with a weaker or identical copy
       if (curInvUid === top.entry.uid) continue
       if (curItemId && top.score <= curScore) continue
+
+      if (curInvUid) chosenInvUids.delete(curInvUid)
+      chosenInvUids.add(top.entry.uid)
+      if (curItemId) chosenItemIds.delete(curItemId)
+      chosenItemIds.add(top.entry.itemId)
+      workingHero.equipment[slot] = top.entry.itemId
+      if (workingHero.equipmentInvUid) workingHero.equipmentInvUid[slot] = top.entry.uid
 
       dispatch({
         type: "EQUIP_ITEM",
@@ -3774,8 +3813,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
       let next: CombatState = cloneCombat(combat)
       const liveCur = next.units.find((u) => u.uid === cur.uid)!
-      // Resolve row intercept for player single-target skills
-      const resolvedTarget = targetUid ? resolvePlayerTarget(targetUid, liveCur.role, next.units) : targetUid
+      const sk = liveCur.skills[skillIndex]
+      const resolvedTarget =
+        sk?.targeting === "enemy"
+          ? getLockedTargetUid(liveCur, next.units)
+          : sk?.targeting === "all-enemies" || sk?.targeting === "all-allies"
+            ? null
+            : sk?.targeting === "self"
+              ? liveCur.uid
+              : targetUid
       performSkill(next, liveCur, skillIndex, resolvedTarget)
       next = advanceTurn(next)
       dispatch({ type: "SET_COMBAT", state: next })
@@ -3793,16 +3839,15 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   )
 
   const combatBasicAttack = useCallback(
-    (targetUid: string) => {
+    (_targetUid?: string) => {
       const combat = combatRef.current
       if (!combat || combat.ended || !combat.awaitingPlayerInput) return
       const cur = combat.units.find((u) => u.uid === combat.order[combat.activeUnitIndex])
       if (!cur || cur.side !== "player") return
       let next: CombatState = cloneCombat(combat)
       const liveCur = next.units.find((u) => u.uid === cur.uid)!
-      // Resolve row intercept for player basic attacks
-      const resolvedTargetUid = resolvePlayerTarget(targetUid, liveCur.role, next.units)
-      const target = next.units.find((u) => u.uid === resolvedTargetUid)
+      const resolvedTargetUid = getLockedTargetUid(liveCur, next.units)
+      const target = resolvedTargetUid ? next.units.find((u) => u.uid === resolvedTargetUid) : undefined
       if (!target) return
       performBasicAttack(next, liveCur, target)
       next = advanceTurn(next)

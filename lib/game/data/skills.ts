@@ -66,9 +66,11 @@ export const SKILLS: Record<string, Skill> = {
   shadowStrike: {
     id: "shadowStrike",
     name: "Ám Sát",
-    description: "150% ATK, +30% chí mạng cho đòn này.",
+    description: "150% ATK, +30% chí mạng cho đòn này. Ưu tiên hàng sau; hạ gục sẽ hồi lại chiêu.",
     cooldown: 4,
     targeting: "enemy",
+    targetRule: "backline",
+    resetOnKill: true,
     effects: [{ damage: { scale: 5.25, stat: "atk", type: "physical" } }],
     tier: 1,
   },
@@ -88,11 +90,13 @@ export const SKILLS: Record<string, Skill> = {
     description: "Tối thượng — Đánh dấu giảm 35% DEF/RES (2 lượt) và nổ sát thương kết liễu 180% ATK (+tối đa 80% theo HP đã mất của địch).",
     cooldown: 6,
     targeting: "enemy",
+    targetRule: "lowestHp",
     ultimate: true,
     effects: [
       { damage: { scale: 6.3, stat: "atk", type: "physical" } },
       { status: { kind: "defDown", value: 35, turns: 2, name: "Dấu Tử Thần" } },
       { status: { kind: "resDown", value: 35, turns: 2, name: "Dấu Tử Thần" } },
+      { antiHeal: { pct: 50, turns: 2 } },
     ],
     tier: 3,
     evolvesTo: "deathMark_evo",
@@ -170,9 +174,10 @@ export const SKILLS: Record<string, Skill> = {
   chainLightning: {
     id: "chainLightning",
     name: "Sấm Liên Hoàn",
-    description: "100% MAG mỗi địch (toàn bộ).",
+    description: "100% chỉ số công cao hơn (ATK/MAG) mỗi địch (toàn bộ).",
     cooldown: 4,
     targeting: "all-enemies",
+    adaptive: true,
     effects: [{ damage: { scale: 3.5, stat: "mag", type: "magic" } }],
     tier: 2,
   },
@@ -234,12 +239,12 @@ export const SKILLS: Record<string, Skill> = {
   ironBulwark: {
     id: "ironBulwark",
     name: "Thành Thép",
-    description: "Gây 100% DEF vật lý lên 1 địch + Khiên 30% HP, +50% DEF & phản 25% sát thương trong 3 lượt.",
+    description: "Khiên 22% HP, +35% DEF trong 3 lượt. Nếu là Vệ Binh: Khiêu Khích 1 lượt.",
     cooldown: 5,
     targeting: "self",
     effects: [
-      { status: { kind: "shield", value: 0.3, turns: 3, name: "Khiên Thép" } },
-      { status: { kind: "defUp", value: 50, turns: 3, name: "Cường Phòng" } },
+      { status: { kind: "shield", value: 0.22, turns: 3, name: "Khiên Thép" } },
+      { status: { kind: "defUp", value: 35, turns: 3, name: "Cường Phòng" } },
     ],
     tier: 2,
   },
@@ -260,9 +265,10 @@ export const SKILLS: Record<string, Skill> = {
   earthquake: {
     id: "earthquake",
     name: "Địa Chấn",
-    description: "150% ATK toàn bộ + làm chậm SPD 25% (2 lượt).",
+    description: "150% chỉ số công cao hơn (ATK/MAG) toàn bộ + làm chậm SPD 25% (2 lượt).",
     cooldown: 6,
     targeting: "all-enemies",
+    adaptive: true,
     effects: [
       { damage: { scale: 5.25, stat: "atk", type: "physical" } },
       { status: { kind: "spdDown", value: 25, turns: 2, name: "Choáng Đất" } },
@@ -274,21 +280,21 @@ export const SKILLS: Record<string, Skill> = {
   heal: {
     id: "heal",
     name: "Hồi Phục",
-    description: "Hồi 160% MAG HP cho 1 đồng minh.",
+    description: "Hồi 155% MAG HP cho 1 đồng minh.",
     cooldown: 4,
     targeting: "ally",
-    effects: [{ heal: { scale: 2.49, stat: "mag" } }],
+    effects: [{ heal: { scale: 1.55, stat: "mag" } }],
     tier: 1,
   },
   groupHeal: {
     id: "groupHeal",
     name: "✦ Ân Sủng Toàn Đội",
-    description: "Tối thượng — Hồi 110% MAG HP cho tất cả đồng minh và giải 1 hiệu ứng xấu.",
+    description: "Tối thượng — Hồi 105% MAG HP cho tất cả đồng minh và giải 1 hiệu ứng xấu.",
     cooldown: 6,
     targeting: "all-allies",
     ultimate: true,
     effects: [
-      { heal: { scale: 1.75, stat: "mag" } },
+      { heal: { scale: 1.05, stat: "mag" } },
       { cleanse: true },
     ],
     tier: 3,
@@ -334,9 +340,10 @@ export const SKILLS: Record<string, Skill> = {
   dragonBreath: {
     id: "dragonBreath",
     name: "Long Diệm Phun Trào",
-    description: "200% MAG toàn bộ địch + burn 30% MAG/turn (3 lượt).",
+    description: "200% chỉ số công cao hơn (ATK/MAG) toàn bộ địch + burn (3 lượt).",
     cooldown: 6,
     targeting: "all-enemies",
+    adaptive: true,
     effects: [
       { damage: { scale: 7.0, stat: "mag", type: "magic" } },
       { status: { kind: "burn", value: 85, turns: 3, name: "Long Diệm" } },
@@ -632,11 +639,12 @@ export const SKILLS: Record<string, Skill> = {
   phantomStep: {
     id: "phantomStep",
     name: "Bước Ma",
-    description: "Thoát xác — bản thân +45% EVA trong 2 lượt rồi đánh 130% MAG phép.",
+    description: "Thoát xác — áp sát mục tiêu gây sát thương vật lý theo ATK (455%).",
     cooldown: 4,
     targeting: "enemy",
+    targetRule: "backline",
     effects: [
-      { damage: { scale: 4.55, stat: "mag", type: "magic" } },
+      { damage: { scale: 4.55, stat: "atk", type: "physical" } },
     ],
     tier: 2,
   },
@@ -695,25 +703,27 @@ export const SKILLS: Record<string, Skill> = {
   plaguePulse: {
     id: "plaguePulse",
     name: "Xung Dịch Hạch",
-    description: "Phát xung bệnh — 100% ATK + áp Độc lên tất cả địch trong tầm. Bản thân hồi 5% HP mỗi địch nhiễm độc.",
+    description: "Phát xung bệnh — 100% ATK + áp Độc & Vết thương sâu 40% (2 lượt) lên tất cả địch trong tầm.",
     cooldown: 4,
     targeting: "all-enemies",
     effects: [
       { damage: { scale: 3.5, stat: "atk", type: "physical" } },
       { status: { kind: "poison", value: 30, turns: 3, name: "Lây Lan" } },
+      { antiHeal: { pct: 40, turns: 2 } },
     ],
     tier: 2,
   },
   plagueNova: {
     id: "plagueNova",
     name: "✦ Đại Bùng Phát Dịch",
-    description: "Tối thượng — 150% MAG lên toàn địch + áp Độc 25% MAG/lượt (3 lượt). Địch đang có Độc nhận thêm 35% sát thương.",
+    description: "Tối thượng — 150% MAG lên toàn địch + áp Độc & Vết thương sâu 50% (3 lượt). Địch đang có Độc nhận thêm 35% sát thương.",
     cooldown: 6,
     targeting: "all-enemies",
     ultimate: true,
     effects: [
       { damage: { scale: 5.25, stat: "mag", type: "magic" } },
       { status: { kind: "poison", value: 45, turns: 3, name: "Đại Dịch" } },
+      { antiHeal: { pct: 50, turns: 3 } },
     ],
     tier: 3,
   },
@@ -779,6 +789,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "5 đạn bão tố — mỗi đạn 65% ATK ngẫu nhiên lên địch bất kỳ.",
     cooldown: 4,
     targeting: "all-enemies",
+    adaptive: true,
     effects: [{ damage: { scale: 2.27, stat: "atk", type: "physical", hits: 5 } }],
     tier: 2,
   },
@@ -955,6 +966,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Nyx hòa vào bóng tối — tàng hình 1 lượt, rồi xuất hiện tấn công mục tiêu có HP thấp nhất 320% ATK, hút sống 120% sát thương gây ra, áp Dấu Tử 2 lượt.",
     cooldown: 6,
     targeting: "enemy",
+    targetRule: "lowestHp",
     ultimate: true,
     effects: [
       { damage: { scale: 11.2, stat: "atk", type: "physical" } },
@@ -1018,14 +1030,14 @@ export const SKILLS: Record<string, Skill> = {
   divineAscension: {
     id: "divineAscension",
     name: "✦ Thăng Thiên Thần Thánh",
-    description: "Seraphine triệu hồi ánh sáng trừng phạt — hồi 200% MAG HP toàn đội, tạo khiên 25% HP cho tất cả, đồng thời giáng 160% MAG lên 1 địch mạnh nhất. Tất cả hồi sống 1 lần trong 3 lượt.",
+    description: "Seraphine triệu hồi ánh sáng thánh — hồi 185% MAG HP toàn đội, tạo khiên 15% HP và tái sinh 5%/lượt trong 3 lượt.",
     cooldown: 7,
     targeting: "all-allies",
     ultimate: true,
     effects: [
-      { heal: { scale: 3.11, stat: "mag" } },
-      { status: { kind: "shield", value: 0.25, turns: 2, name: "Ánh Bình Minh" } },
-      { status: { kind: "regen", value: 0.08, turns: 3, name: "Ân Sủng Thần" } },
+      { heal: { scale: 1.85, stat: "mag" } },
+      { status: { kind: "shield", value: 0.15, turns: 2, name: "Ánh Bình Minh" } },
+      { status: { kind: "regen", value: 0.05, turns: 3, name: "Ân Sủng Thần" } },
     ],
     tier: 3,
     special: true,
@@ -1201,6 +1213,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Morwen gặt linh hồn — đánh địch có HP thấp nhất 400% ATK (không thể né), nếu giết được ngay lập tức tấn công tiếp địch thứ hai với 300% ATK. Mỗi lần giết nạp đầy 30 năng lượng và tăng Lifesteal +15% trong 2 lượt.",
     cooldown: 6,
     targeting: "enemy",
+    targetRule: "lowestHp",
     ultimate: true,
     effects: [
       { damage: { scale: 14.0, stat: "atk", type: "physical" } },
@@ -1284,6 +1297,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Lynx bước qua chiều không gian — tàng hình hoàn toàn 1 lượt (miễn nhận sát thương), rồi xuất hiện chém 350% ATK vật lý mục tiêu thấp HP nhất, không thể né hay chặn. Nếu giết được, tàng hình lại 1 lượt.",
     cooldown: 7,
     targeting: "enemy",
+    targetRule: "lowestHp",
     ultimate: true,
     effects: [
       { damage: { scale: 5.75, stat: "atk", type: "true" } },
@@ -1334,6 +1348,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Spectra tạo vũ trụ gương — sao chép kỹ năng mạnh nhất của 1 địch rồi sử dụng ngay với 150% hiệu lực, sau đó phóng 260% MAG vào địch đó. Kỹ năng bị sao chép không thể dùng lại 2 lượt.",
     cooldown: 7,
     targeting: "enemy",
+    targetRule: "highestThreat",
     ultimate: true,
     effects: [
       { damage: { scale: 9.1, stat: "mag", type: "magic" } },
@@ -1400,6 +1415,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Scalebreaker kích hoạt bản năng thợ săn rồng — đánh 280% ATK mục tiêu mạnh nhất, nếu mục tiêu có nguồn gốc Dragon/Ancient thì gây thêm 150% ATK bonus. Sau kỹ năng, toàn đội +25% ATK trong 3 lượt.",
     cooldown: 6,
     targeting: "enemy",
+    targetRule: "highestThreat",
     ultimate: true,
     effects: [
       { damage: { scale: 5.75, stat: "atk", type: "true" } },
@@ -1466,6 +1482,7 @@ export const SKILLS: Record<string, Skill> = {
     description: "Ghostcode cài virus vào thực tại — xâm nhập hệ thống 1 địch mạnh nhất: đánh cắp 50% ATK/MAG của địch đó cho đội trong 3 lượt, đồng thời tất cả đồng đội hồi 5 năng lượng và reset CD skill 1.",
     cooldown: 7,
     targeting: "enemy",
+    targetRule: "highestThreat",
     ultimate: true,
     effects: [
       { status: { kind: "atkDown", value: 50, turns: 3, name: "Mã Ăn Cắp" } },
@@ -1488,6 +1505,7 @@ export const SKILLS: Record<string, Skill> = {
       { damage: { scale: 6.5, stat: "atk", type: "true" } },
       { status: { kind: "defDown", value: 30, turns: 3, name: "Mất Bóng" } },
       { status: { kind: "atkUp", value: 30, turns: 3, name: "Bóng Đánh Cắp", target: "self" } },
+      { antiHeal: { pct: 40, turns: 2 } },
     ],
     tier: 3,
     special: true,
@@ -2398,7 +2416,7 @@ Object.assign(SKILLS, {
     cooldown: 4,
     targeting: "enemy" as const,
     effects: [
-      { damage: { scale: 2.5, stat: "atk" as const, type: "true" as const } },
+      { damage: { scale: 2.5, stat: "mag" as const, type: "true" as const } },
       { status: { kind: "poison" as const, value: 40, turns: 4, name: "Nano Ký Sinh" } },
     ],
     tier: 2 as const,
@@ -2715,6 +2733,7 @@ Object.assign(SKILLS, {
     description: "Phóng móc câu — Stun 1 địch 1 lượt rồi chém 120% ATK. Nếu địch đang có buff, cướp 1 buff ngẫu nhiên 2 lượt.",
     cooldown: 4,
     targeting: "enemy" as const,
+    targetRule: "buffed",
     effects: [
       { damage: { scale: 4.2, stat: "atk" as const, type: "physical" as const } },
       { status: { kind: "stun" as const, value: 1, turns: 1, name: "Móc Câu Trói" } },
@@ -2728,6 +2747,7 @@ Object.assign(SKILLS, {
     cooldown: 5,
     targeting: "all-enemies" as const,
     ultimate: true as const,
+    adaptive: true as const,
     effects: [
       { damage: { scale: 5.05, stat: "atk" as const, type: "physical" as const } },
       { status: { kind: "burn" as const, value: 55, turns: 3, name: "Lửa Thuốc Súng" } },
@@ -2797,6 +2817,7 @@ Object.assign(SKILLS, {
     cooldown: 7,
     targeting: "all-enemies" as const,
     ultimate: true as const,
+    adaptive: true as const,
     effects: [
       { damage: { scale: 7.5, stat: "atk" as const, type: "true" as const } },
       { status: { kind: "stun" as const, value: 1, turns: 1, name: "Xoáy Đại Dương" } },
@@ -2863,6 +2884,7 @@ Object.assign(SKILLS, {
     description: "Phóng theo dòng hải lưu — 180% ATK vật lý + Poison 55/lượt 3 lượt. Bản thân +30% SPD 2 lượt. Tích 1 Triều.",
     cooldown: 4,
     targeting: "enemy" as const,
+    targetRule: "backline" as const,
     effects: [
       { damage: { scale: 6.3, stat: "atk" as const, type: "physical" as const } },
       { status: { kind: "poison" as const, value: 55, turns: 3, name: "Độc Muối" } },
@@ -2904,6 +2926,7 @@ Object.assign(SKILLS, {
     cooldown: 7,
     targeting: "all-enemies" as const,
     ultimate: true as const,
+    adaptive: true as const,
     effects: [
       { damage: { scale: 2.5, stat: "mag" as const, type: "true" as const } },
       { status: { kind: "poison" as const, value: 70, turns: 5, name: "Nọc Leviathan" } },
@@ -2933,6 +2956,7 @@ Object.assign(SKILLS, {
     description: "Lặn xuống vực sâu rồi bắn lên — 225% ATK True vào 1 địch, phá khiên và giảm 50% DEF 3 lượt. Hồi bản thân 12% HP, tích 5 Triều, giảm 1 CD khi hạ gục.",
     cooldown: 6,
     targeting: "enemy" as const,
+    targetRule: "highestThreat" as const,
     ultimate: true as const,
     effects: [
       { damage: { scale: 5.0, stat: "atk" as const, type: "true" as const } },
@@ -2973,12 +2997,13 @@ Object.assign(SKILLS, {
   navalBlockade: {
     id: "navalBlockade",
     name: "Phong Tỏa Hải Cảng",
-    description: "Dàn trận phong tỏa — toàn địch -35% SPD 3 lượt + không thể dùng Ultimate 1 lượt. Toàn đội +20% DEF.",
+    description: "Dàn trận phong tỏa — toàn địch -35% SPD 3 lượt. Toàn đội +20% DEF và bản thân Khiêu Khích 1 lượt.",
     cooldown: 5,
     targeting: "all-enemies" as const,
     effects: [
       { status: { kind: "spdDown" as const, value: 35, turns: 3, name: "Phong Tỏa" } },
       { status: { kind: "defUp" as const, value: 20, turns: 3, name: "Trận Phong Tỏa", target: "all-allies" as const } },
+      { status: { kind: "taunt" as const, value: 1, turns: 1, name: "Khiêu Khích", target: "self" as const } },
     ],
     tier: 2 as const,
   },
@@ -3045,6 +3070,7 @@ Object.assign(SKILLS, {
     cooldown: 7,
     targeting: "all-enemies" as const,
     ultimate: true as const,
+    adaptive: true as const,
     effects: [
       { damage: { scale: 2.5, stat: "atk" as const, type: "true" as const } },
       // FIX v44: turns 99→5 — debuff/buff vĩnh viễn stack không giới hạn

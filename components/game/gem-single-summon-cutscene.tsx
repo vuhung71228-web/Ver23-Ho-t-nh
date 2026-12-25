@@ -8,20 +8,18 @@ import { useSound } from "@/hooks/use-sound"
 import { cn } from "@/lib/utils"
 import { ChevronRight, FastForward, Sparkles } from "lucide-react"
 
-import entranceSanctuaryImg from "@/src/assets/images/summon_v3_entrance.webp"
-import wideSanctuaryImg from "@/src/assets/images/summon_v3_wide.webp"
-import midNaveImg from "@/src/assets/images/summon_v3_mid.webp"
-import stainedGlassCloseupImg from "@/src/assets/images/summon_v3_closeup.webp"
-import archOuterImg from "@/src/assets/images/summon_v3_arch_outer.webp"
-import archInnerImg from "@/src/assets/images/summon_v3_arch_inner.webp"
-import flightWispsImg from "@/src/assets/images/summon_v3_wisps.webp"
-
-import cardBackImg from "@/src/assets/images/summon_v5_card_back.webp"
-import cardFrontImg from "@/src/assets/images/summon_v5_card_front.webp"
-import portalSealImg from "@/src/assets/images/summon_v5_seal.webp"
-import energySwirlImg from "@/src/assets/images/summon_v5_swirl.webp"
-import crystalBurstImg from "@/src/assets/images/summon_v5_burst.webp"
-
+const entranceSanctuaryImg = "/assets/images/summon_v3_entrance.webp"
+const wideSanctuaryImg = "/assets/images/summon_v3_wide.webp"
+const midNaveImg = "/assets/images/summon_v3_mid.webp"
+const stainedGlassCloseupImg = "/assets/images/summon_v3_closeup.webp"
+const archOuterImg = "/assets/images/summon_v3_arch_outer.webp"
+const archInnerImg = "/assets/images/summon_v3_arch_inner.webp"
+const flightWispsImg = "/assets/images/summon_v3_wisps.webp"
+const cardBackImg = "/assets/images/summon_v5_card_back.webp"
+const cardFrontImg = "/assets/images/summon_v5_card_front.webp"
+const portalSealImg = "/assets/images/summon_v5_seal.webp"
+const energySwirlImg = "/assets/images/summon_v5_swirl.webp"
+const crystalBurstImg = "/assets/images/summon_v5_burst.webp"
 export interface GemSingleHeroResult {
   id: string
   name: string
@@ -62,18 +60,18 @@ function getDiamondCount(rarity: Rarity): number {
 }
 
 const PRELOAD_SRCS = [
-  entranceSanctuaryImg.src,
-  wideSanctuaryImg.src,
-  midNaveImg.src,
-  stainedGlassCloseupImg.src,
-  archOuterImg.src,
-  archInnerImg.src,
-  flightWispsImg.src,
-  cardBackImg.src,
-  cardFrontImg.src,
-  portalSealImg.src,
-  energySwirlImg.src,
-  crystalBurstImg.src,
+  entranceSanctuaryImg,
+  wideSanctuaryImg,
+  midNaveImg,
+  stainedGlassCloseupImg,
+  archOuterImg,
+  archInnerImg,
+  flightWispsImg,
+  cardBackImg,
+  cardFrontImg,
+  portalSealImg,
+  energySwirlImg,
+  crystalBurstImg,
 ]
 
 let preloadedOnce = false
@@ -82,7 +80,9 @@ export function preloadGemCathedralAssets(): void {
   preloadedOnce = true
   for (const src of PRELOAD_SRCS) {
     const img = new Image()
+    img.decoding = "async"
     img.src = src
+    if (typeof img.decode === "function") img.decode().catch(() => {})
   }
 }
 
@@ -196,17 +196,22 @@ export function GemSingleCathedralReveal({
     (sinceSettled: number) => {
       const s = Math.max(0, sinceSettled)
       if (stageShakeRef.current) stageShakeRef.current.style.transform = "none"
-      if (entranceRef.current) entranceRef.current.style.opacity = "0"
-      if (wideRef.current) wideRef.current.style.opacity = "0"
-      if (midRef.current) midRef.current.style.opacity = "0"
-      if (archOuterRef.current) archOuterRef.current.style.opacity = "0"
-      if (archInnerRef.current) archInnerRef.current.style.opacity = "0"
-      if (wispsRef.current) wispsRef.current.style.opacity = "0"
-      if (blurVeilRef.current) blurVeilRef.current.style.opacity = "0"
-      if (riftRef.current) riftRef.current.style.opacity = "0"
-      if (swirlWrapRef.current) swirlWrapRef.current.style.opacity = "0"
-      if (crystalBurstRef.current) crystalBurstRef.current.style.opacity = "0"
-      if (impactShockRef.current) impactShockRef.current.style.opacity = "0"
+      const hideLayer = (el: HTMLElement | null) => {
+        if (!el) return
+        el.style.opacity = "0"
+        el.style.visibility = "hidden"
+      }
+      hideLayer(entranceRef.current)
+      hideLayer(wideRef.current)
+      hideLayer(midRef.current)
+      hideLayer(archOuterRef.current)
+      hideLayer(archInnerRef.current)
+      hideLayer(wispsRef.current)
+      hideLayer(blurVeilRef.current)
+      hideLayer(riftRef.current)
+      hideLayer(swirlWrapRef.current)
+      hideLayer(crystalBurstRef.current)
+      hideLayer(impactShockRef.current)
 
       if (closeupRef.current) {
         const breathe = 1.02 + Math.sin(s * 0.45) * 0.014
@@ -763,13 +768,13 @@ export function GemSingleCathedralReveal({
     >
       {/* Portrait ambient extension */}
       {!closeupErr && (
-        <img
-          src={stainedGlassCloseupImg.src}
+        <img decoding="async"
+          src={stainedGlassCloseupImg}
           alt=""
           aria-hidden
           draggable={false}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-35 blur-2xl scale-110 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-30 scale-105 pointer-events-none"
         />
       )}
 
@@ -783,9 +788,9 @@ export function GemSingleCathedralReveal({
           />
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={entranceRef}
-              src={entranceSanctuaryImg.src}
+              src={entranceSanctuaryImg}
               alt="Đại sảnh thánh điện"
               draggable={false}
               referrerPolicy="no-referrer"
@@ -796,9 +801,9 @@ export function GemSingleCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={wideRef}
-              src={wideSanctuaryImg.src}
+              src={wideSanctuaryImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -809,9 +814,9 @@ export function GemSingleCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={midRef}
-              src={midNaveImg.src}
+              src={midNaveImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -822,9 +827,9 @@ export function GemSingleCathedralReveal({
           )}
 
           {!closeupErr && (
-            <img
+            <img decoding="async"
               ref={closeupRef}
-              src={stainedGlassCloseupImg.src}
+              src={stainedGlassCloseupImg}
               alt="Cửa sổ kính màu đa sắc với hai người phụ nữ"
               draggable={false}
               referrerPolicy="no-referrer"
@@ -835,9 +840,9 @@ export function GemSingleCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={archOuterRef}
-              src={archOuterImg.src}
+              src={archOuterImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -848,9 +853,9 @@ export function GemSingleCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={archInnerRef}
-              src={archInnerImg.src}
+              src={archInnerImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -864,23 +869,19 @@ export function GemSingleCathedralReveal({
             <div
               ref={blurVeilRef}
               aria-hidden
-              className="cath-peripheral-blur-mask absolute inset-0 pointer-events-none will-change-transform"
-              style={{ opacity: 0 }}
-            >
-              <img
-                src={wideSanctuaryImg.src}
-                alt=""
-                draggable={false}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center blur-md brightness-110 scale-110"
-              />
-            </div>
+              className="absolute inset-0 pointer-events-none will-change-transform"
+              style={{
+                opacity: 0,
+                background:
+                  "radial-gradient(ellipse 68% 68% at 50% 52%, transparent 32%, rgba(255,235,190,0.16) 72%, rgba(16,24,42,0.52) 100%)",
+              }}
+            />
           )}
 
           {!skipped && (
-            <img
+            <img decoding="async"
               ref={wispsRef}
-              src={flightWispsImg.src}
+              src={flightWispsImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -989,9 +990,9 @@ export function GemSingleCathedralReveal({
               opacity: skipped ? (isHighRarity ? 0.34 : 0.22) : 0,
             }}
           >
-            <img
+            <img decoding="async"
               ref={outerRingImgRef}
-              src={portalSealImg.src}
+              src={portalSealImg}
               alt=""
               draggable={false}
               referrerPolicy="no-referrer"
@@ -1011,9 +1012,9 @@ export function GemSingleCathedralReveal({
               opacity: skipped ? (isHighRarity ? 0.78 : 0.60) : 0,
             }}
           >
-            <img
+            <img decoding="async"
               ref={sealImgRef}
-              src={portalSealImg.src}
+              src={portalSealImg}
               alt=""
               draggable={false}
               referrerPolicy="no-referrer"
@@ -1034,9 +1035,9 @@ export function GemSingleCathedralReveal({
                 opacity: 0,
               }}
             >
-              <img
+              <img decoding="async"
                 ref={swirlImgRef}
-                src={energySwirlImg.src}
+                src={energySwirlImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1092,8 +1093,8 @@ export function GemSingleCathedralReveal({
                 opacity: 0,
               }}
             >
-              <img
-                src={crystalBurstImg.src}
+              <img decoding="async"
+                src={crystalBurstImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1151,12 +1152,12 @@ export function GemSingleCathedralReveal({
               <div
                 className="cath-card-face"
                 style={{
-                  filter: "drop-shadow(0 20px 38px rgba(0,0,0,0.82))",
+                  boxShadow: "0 20px 38px rgba(0,0,0,0.82)",
                 }}
               >
                 {!backErr ? (
-                  <img
-                    src={cardBackImg.src}
+                  <img decoding="async"
+                    src={cardBackImg}
                     alt="Mặt sau lá bài triệu hồi"
                     draggable={false}
                     referrerPolicy="no-referrer"
@@ -1174,12 +1175,12 @@ export function GemSingleCathedralReveal({
               <div
                 className="cath-card-face cath-card-face--front"
                 style={{
-                  filter: `drop-shadow(0 22px 44px rgba(0,0,0,0.86)) drop-shadow(0 0 28px ${rarityHex}42)`,
+                  boxShadow: `0 22px 44px rgba(0,0,0,0.86), 0 0 28px ${rarityHex}42`,
                 }}
               >
                 {!frontErr ? (
-                  <img
-                    src={cardFrontImg.src}
+                  <img decoding="async"
+                    src={cardFrontImg}
                     alt=""
                     aria-hidden
                     draggable={false}
@@ -1269,7 +1270,7 @@ export function GemSingleCathedralReveal({
                     >
                       <div className="w-full h-full rounded-full overflow-hidden bg-[#101726] flex items-center justify-center">
                         {result.avatarSrc && !avatarErr ? (
-                          <img
+                          <img decoding="async"
                             src={result.avatarSrc}
                             alt={result.name}
                             draggable={false}
@@ -1303,7 +1304,7 @@ export function GemSingleCathedralReveal({
                     >
                       {RARITY_LABEL[result.rarity]}
                     </p>
-                    <h2 className="font-fantasy text-sm sm:text-base md:text-[17px] font-bold tracking-[0.02em] text-[#f9f5eb] leading-snug line-clamp-2 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                    <h2 className="font-fantasy text-sm sm:text-base md:text-[17px] font-bold tracking-[0.02em] text-[#f9f5eb] leading-snug line-clamp-2 [text-shadow:0_2px_8px_rgba(0,0,0,0.9)]">
                       {result.name}
                     </h2>
                   </div>
@@ -1322,7 +1323,7 @@ export function GemSingleCathedralReveal({
             e.stopPropagation()
             handleSkipToReveal()
           }}
-          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#e3cfa2]/35 bg-[#0a0f1c]/75 backdrop-blur-md px-4 py-2 text-xs font-medium tracking-wide text-[#f4ebd4] hover:bg-[#161f33]/90 transition-colors cursor-pointer min-h-[40px]"
+          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#e3cfa2]/35 bg-[#0a0f1c]/92 px-4 py-2 text-xs font-medium tracking-wide text-[#f4ebd4] hover:bg-[#161f33] transition-colors cursor-pointer min-h-[40px]"
         >
           <FastForward className="size-3.5" />
           Bỏ Qua

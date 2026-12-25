@@ -15,6 +15,7 @@ import type {
 import { HEROES, HEROES_BY_ID } from "@/lib/game/data/heroes"
 import { computeSkillTreePassives } from "@/lib/game/data/skill-tree"
 import type { HeroProgressionContext } from "@/lib/game/progression"
+import { initializeTargetPins, syncTargetLocks } from "@/lib/game/engine/targeting"
 import {
   ENERGY_MAX,
   _fireHook,
@@ -482,6 +483,7 @@ export function buildTrainingCombatState(
     }
   }
 
+  initializeTargetPins(cs)
   return cs
 }
 
@@ -499,6 +501,7 @@ export function spawnDummyInCombat(next: CombatState, dummyCfg: TrainingDummyCon
     text: `🎯 Triệu hồi ${dummy.name} (${dummy.hpMax.toLocaleString()} HP · DEF ${dummy.stats.def} · RES ${dummy.stats.res}${dummy.dummyAutoHeal ? " · Tự hồi máu" : ""}).`,
     kind: "system",
   })
+  syncTargetLocks(next)
   return dummy
 }
 
@@ -510,12 +513,7 @@ export function spawnBotsInCombat(next: CombatState, botCfg: TrainingBotConfig):
   const newBots = buildTrainingBotUnits(playerBaseline, botCfg)
 
   next.units = [...keptUnits, ...newBots]
-  const aliveOrder = next.units
-    .filter(u => u.hp > 0)
-    .slice()
-    .sort((a, b) => effectiveSpd(b) - effectiveSpd(a))
-    .map(u => u.uid)
-  next.order = aliveOrder
+  next.order = computeTurnOrder(next.units, next.round)
 
   const keptActiveIdx = activeUid ? next.order.indexOf(activeUid) : -1
   next.activeUnitIndex = keptActiveIdx >= 0 ? keptActiveIdx : 0
@@ -534,6 +532,7 @@ export function spawnBotsInCombat(next: CombatState, botCfg: TrainingBotConfig):
     text: `🤖 Triệu hồi ${newBots.length} bot chiến đấu cân bằng lực chiến.`,
     kind: "system",
   })
+  syncTargetLocks(next)
   return newBots
 }
 
@@ -561,11 +560,7 @@ export function healPlayerTeamInCombat(next: CombatState): number {
   // Ensure active unit points to a valid alive hero (prefer player hero if team was previously wiped)
   let cur = activeUid ? next.units.find(u => u.uid === activeUid && u.hp > 0) : undefined
   if (!cur) {
-    next.order = next.units
-      .filter(u => u.hp > 0)
-      .slice()
-      .sort((a, b) => effectiveSpd(b) - effectiveSpd(a))
-      .map(u => u.uid)
+    next.order = computeTurnOrder(next.units, next.round)
     const firstPlayerIdx = next.order.findIndex(id => {
       const unit = next.units.find(u => u.uid === id)
       return unit && unit.side === "player" && !unit.isDummy && unit.hp > 0
@@ -680,11 +675,7 @@ function replacePlayerSquadInCombat(
     }
   }
 
-  next.order = next.units
-    .filter(u => u.hp > 0)
-    .slice()
-    .sort((a, b) => effectiveSpd(b) - effectiveSpd(a))
-    .map(u => u.uid)
+  next.order = computeTurnOrder(next.units, next.round)
 
   let nextIdx = activeUid ? next.order.indexOf(activeUid) : -1
   if (nextIdx < 0 && activeSlot !== undefined) {

@@ -192,7 +192,7 @@ export function RealmBanner({
         style={{ background: meta.gradientFallback }}
       >
         {imgOk && (
-          <img
+          <img decoding="async"
             src={meta.banner}
             alt={typeof title === "string" ? title : meta.badge}
             referrerPolicy="no-referrer"

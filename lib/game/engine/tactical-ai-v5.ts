@@ -108,10 +108,24 @@ function estimateUnitThreat(unit: BattleUnit, memory: FairCombatMemory): number 
  * Returns `{ floor, expected }` so lethal checks stay conservative (non-crit)
  * while scoring uses true expected value.
  */
+function getEstimatedBacklineInterceptPct(
+  caster: BattleUnit,
+  target: BattleUnit,
+  aliveEnemies?: BattleUnit[],
+): number {
+  if (!aliveEnemies || target.row !== "back" || target.role === "tank") return 0
+  if (caster.role === "assassin") return 0
+  const hasFrontTank = aliveEnemies.some(
+    (e) => e.hp > 0 && e.uid !== target.uid && e.role === "tank" && e.row === "front",
+  )
+  return hasFrontTank ? 0.68 : 0
+}
+
 function estimateActionDamageVsTarget(
   caster: BattleUnit,
   target: BattleUnit,
   skillIndex?: 0 | 1 | 2,
+  aliveEnemies?: BattleUnit[],
 ): { floor: number; expected: number; isAoE: boolean; appliesCC: boolean } {
   const atkUp = caster.statuses.filter((s) => s.kind === "atkUp" && !s.name.startsWith("__")).reduce((a, s) => a + s.value, 0)
   const atkDown = caster.statuses.filter((s) => s.kind === "atkDown" && !s.name.startsWith("__")).reduce((a, s) => a + s.value, 0)
@@ -161,17 +175,21 @@ function estimateActionDamageVsTarget(
     return Math.max(1, base * scale * sealFactor * (1 - mit) * (1 + (atkNetPct + magUp) / 100))
   }
 
+  const interceptFactor = 1 - getEstimatedBacklineInterceptPct(caster, target, aliveEnemies)
+
   if (skillIndex === undefined) {
     const useMag = caster.stats.mag > caster.stats.atk
-    const floor = Math.round(calcPart(useMag ? "mag" : "atk", useMag ? "magic" : "physical", 1.0))
-    return { floor, expected: Math.round(floor * critEV), isAoE: false, appliesCC: false }
+    const rawFloor = calcPart(useMag ? "mag" : "atk", useMag ? "magic" : "physical", 1.0)
+    const floor = Math.max(1, Math.round(rawFloor * interceptFactor))
+    return { floor, expected: Math.max(1, Math.round(rawFloor * critEV * interceptFactor)), isAoE: false, appliesCC: false }
   }
 
   const sk = caster.skills[skillIndex]
   if (!sk) {
     const useMag = caster.stats.mag > caster.stats.atk
-    const floor = Math.round(calcPart(useMag ? "mag" : "atk", useMag ? "magic" : "physical", 1.0))
-    return { floor, expected: Math.round(floor * critEV), isAoE: false, appliesCC: false }
+    const rawFloor = calcPart(useMag ? "mag" : "atk", useMag ? "magic" : "physical", 1.0)
+    const floor = Math.max(1, Math.round(rawFloor * interceptFactor))
+    return { floor, expected: Math.max(1, Math.round(rawFloor * critEV * interceptFactor)), isAoE: false, appliesCC: false }
   }
 
   let totalFloor = 0
@@ -186,8 +204,9 @@ function estimateActionDamageVsTarget(
   }
 
   const isAoE = sk.targeting === "all-enemies"
-  const floor = Math.round(totalFloor)
-  return { floor, expected: Math.round(floor * critEV), isAoE, appliesCC }
+  const stFactor = isAoE ? 1 : interceptFactor
+  const floor = Math.round(totalFloor * stFactor)
+  return { floor, expected: Math.round(totalFloor * critEV * stFactor), isAoE, appliesCC }
 }
 
 /**
@@ -300,12 +319,20 @@ export function getTeamIntentPlan(
       ? aliveAllies.reduce((s, a) => s + a.hp / Math.max(1, a.hpMax), 0) / aliveAllies.length
       : 1
 
+  const hasFrontTankGuard = aliveEnemies.some((e) => e.row === "front" && e.role === "tank")
+
   // Rank enemies by true focus-fire efficiency: Threat / Effective HP
+  // Respect active Taunt and front-row Tank interception when prioritizing targets.
   const ranked = aliveEnemies
     .map((e) => {
       const threat = estimateUnitThreat(e, memory)
       const ehp = getEffectiveHp(e)
-      const efficiency = threat / Math.pow(ehp, 0.72)
+      const isTaunting = e.statuses.some((s) => s.kind === "taunt" && s.turns > 0)
+      const guardMult =
+        isTaunting ? 2.4 :
+        (hasFrontTankGuard && e.row === "back" && e.role !== "tank") ? 0.50 :
+        1.0
+      const efficiency = (threat * guardMult) / Math.pow(ehp, 0.72)
       return { unit: e, threat, ehp, efficiency }
     })
     .sort((a, b) => b.efficiency - a.efficiency)
@@ -417,6 +444,7 @@ export function evaluateTacticalV5Adjustment(
     unit,
     target,
     candidate.skillIndex,
+    aliveEnemies,
   )
 
   // Use live HP + real shield HP (never double-subtract already-resolved ally damage!)
@@ -505,9 +533,33 @@ export function evaluateTacticalV5Adjustment(
     delta += 10
   }
 
-  // Anti-tank trap: unless tank is killable or the only enemy, prefer backline/DPS threats
-  if (target.role === "tank" && aliveEnemies.length >= 2 && !(estFloor >= effectiveRemHp)) {
-    delta -= 12
+  const visibleEnemies = aliveEnemies.some((e) => !e.statuses.some((s) => s.name === "__stealth"))
+    ? aliveEnemies.filter((e) => !e.statuses.some((s) => s.name === "__stealth"))
+    : aliveEnemies
+  const tauntingUnits = visibleEnemies.filter((e) => e.statuses.some((s) => s.kind === "taunt" && s.turns > 0))
+  const targetHasTaunt = tauntingUnits.some((e) => e.uid === target.uid)
+
+  if (tauntingUnits.length > 0 && !targetHasTaunt) {
+    delta -= unit.role === "assassin" ? 45 : 140
+  } else if (targetHasTaunt) {
+    delta += 28
+  } else if (
+    unit.range === "melee" &&
+    unit.role !== "assassin" &&
+    target.row === "back" &&
+    visibleEnemies.some((e) => e.row === "front")
+  ) {
+    // Melee non-assassins cannot bypass a living frontline wall
+    delta -= 140
+  } else if (
+    target.role === "tank" &&
+    aliveEnemies.length >= 2 &&
+    !(estFloor >= effectiveRemHp) &&
+    !(unit.range === "melee" && unit.role !== "assassin" && target.row === "front")
+  ) {
+    // Anti-tank trap: only apply when attacker can freely reach other unscreened threats
+    const hasFrontTank = visibleEnemies.some((e) => e.row === "front" && e.role === "tank")
+    delta -= hasFrontTank ? 4 : 12
   }
 
   return delta

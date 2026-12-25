@@ -3,12 +3,12 @@
 import { useState, useEffect, useRef, useCallback } from "react"
 import { ROLE_LABEL } from "@/lib/game/data/factions"
 import { useGameSelector, useGameActions, useDayClock } from "@/lib/game/state/store"
+import { RpgLayerModal } from "@/components/game/rpg-layer"
 import type { HeroProgressionContext } from "@/lib/game/progression"
 import { computeSkillTreePassives } from "@/lib/game/data/skill-tree"
 import {
   RAID_RARITY_FLOORS,
   RAID_TWO_SLOT_FLOOR,
-  RAID_BOSS_SECOND_ACTION_SPD_RATIO,
   getRaidBossRarity,
   getRaidBossBaseStats,
   getRaidBossPhaseThresholds,
@@ -38,6 +38,7 @@ import {
   ownedToUnit,
   applySkillTreeToPlayerUnit,
   applySynergyToUnit,
+  computeTurnOrder,
   computeSynergies,
   _setStpCache,
   WAR_FIRE_START_ROUND,
@@ -448,24 +449,7 @@ async function generateBoss(floor: number): Promise<GeneratedBoss> {
 // ─────────────────────────────────────────────────────────────
 // COMBAT ENGINE TICK
 // ─────────────────────────────────────────────────────────────
-function computeTurnOrder(units: BattleUnit[]): string[] {
-  const entries: { uid: string; spd: number; isPlayer: boolean }[] = []
-  for (const u of units) {
-    if (u.hp <= 0) continue
-    entries.push({ uid: u.uid, spd: u.stats.spd, isPlayer: u.side === "player" })
-    // Thủ Lĩnh đơn độc hành động 2 lần/hiệp để cân bằng 1 chọi 4
-    if (u.isBoss) {
-      entries.push({
-        uid: u.uid,
-        spd: Math.round(u.stats.spd * RAID_BOSS_SECOND_ACTION_SPD_RATIO),
-        isPlayer: false,
-      })
-    }
-  }
-  return entries
-    .sort((a, b) => (b.spd !== a.spd ? b.spd - a.spd : a.isPlayer ? -1 : 1))
-    .map(e => e.uid)
-}
+// Turn order is now unified in @/lib/game/engine/combat (alternating dynamic computeTurnOrder with Raid boss 2nd action)
 
 // Boss passive signatures handled in tick
 function applyBossPassiveSignatures(
@@ -619,14 +603,14 @@ function runOneTick(cs: CombatState, boss: GeneratedBoss): {
   newState: CombatState; outcome:"continue"|"win"|"lose"
 } {
   if (cs.order.length===0) {
-    return { newState:{...cs,order:computeTurnOrder(cs.units)}, outcome:"continue" }
+    return { newState:{...cs,order:computeTurnOrder(cs.units, cs.round)}, outcome:"continue" }
   }
 
   const activeUid=cs.order[cs.activeUnitIndex%cs.order.length]
   const actor=cs.units.find(u=>u.uid===activeUid)
 
   if (!actor||actor.hp<=0) {
-    const newOrder=computeTurnOrder(cs.units)
+    const newOrder=computeTurnOrder(cs.units, cs.round)
     return { newState:{...cs,order:newOrder,activeUnitIndex:0}, outcome:"continue" }
   }
 
@@ -728,7 +712,7 @@ function runOneTick(cs: CombatState, boss: GeneratedBoss): {
     applyWarFire(cs)
     syncUnitDeaths(cs)
 
-    newOrder=computeTurnOrder(cs.units)
+    newOrder=computeTurnOrder(cs.units, cs.round)
     nextIdx=0
     cs.log.push({id:ruid(),text:`── Hiệp ${cs.round} ──`,kind:"system"})
   }
@@ -838,6 +822,7 @@ export function RaidTab() {
   const [boss, setBoss] = useState<GeneratedBoss | null>(null)
   const [isGenerating, setIsGenerating] = useState(false)
   const [selectedUids, setSelectedUids] = useState<string[]>([])
+  const [raidOverlay, setRaidOverlay] = useState<null | "squad" | "boss" | "log" | "rules">(null)
 
   // Giữ tầng được chọn luôn trong phạm vi hợp lệ khi tiến độ ải thay đổi
   useEffect(() => {
@@ -969,7 +954,7 @@ export function RaidTab() {
     })
     const bossUnit=buildBossUnit(b)
     const all=[...playerUnits,bossUnit]
-    const order=computeTurnOrder(all)
+    const order=computeTurnOrder(all, 1)
     const initLog: CombatLogEntry[]=[
       {id:ruid(),text:`⚔️ ĐỘT KÍCH BẮT ĐẦU! ${playerUnits.map(u=>u.name).join(", ")} đối đầu ${b.name}`,kind:"system"},
     ]
@@ -1221,14 +1206,12 @@ export function RaidTab() {
       )}
 
       {boss && (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 lg:flex-1 lg:min-h-0">
-          {/* LEFT: HORIZONTAL 2D RAID DIORAMA + CONTROLS + PARTY LIVE + RESULT */}
-          <div className="md:col-span-7 flex flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto pr-0.5">
-
-            {/* HORIZONTAL 2D RAID DIORAMA */}
+        <div className="flex flex-1 min-h-0 flex-col justify-between gap-2 overflow-hidden">
+          {/* LAYER 1: SINGLE-FRAME BOSS ARENA STAGE */}
+          <div className="flex flex-1 min-h-0 flex-col gap-2 overflow-y-auto pr-0.5">
             <Card className="indie-parchment-panel relative overflow-hidden shrink-0 border-[#c79a4b]/45" style={{borderColor:currentPhase?.auraColor+"88"}}>
               <IndieCornerOrnaments tone="crimson" />
-              <CardContent className="p-3.5 space-y-3">
+              <CardContent className="p-2.5 sm:p-3.5 space-y-2.5">
                 {/* 2D Left-vs-Right Confrontation Stage */}
                 <div
                   className={cn(
@@ -1236,13 +1219,13 @@ export function RaidTab() {
                     raidWf > 0 && "raid-warfire-active",
                   )}
                 >
-                  <img
+                  <img decoding="async"
                     src={INDIE_ART.spireCitadel}
                     alt=""
                     referrerPolicy="no-referrer"
                     className={cn(
                       "pointer-events-none absolute inset-0 h-full w-full object-cover transition-all duration-500",
-                      raidWf > 0 ? "opacity-45 sepia-[0.5] saturate-150" : "opacity-35",
+                      raidWf > 0 ? "opacity-45 sepia-[0.5] saturate-150" : "opacity-38",
                     )}
                   />
                   <div
@@ -1251,7 +1234,7 @@ export function RaidTab() {
                     style={{
                       background: raidWf > 0
                         ? "linear-gradient(180deg, rgba(124,45,18,0.52) 0%, rgba(234,88,12,0.34) 60%, rgba(194,65,12,0.68) 100%)"
-                        : "linear-gradient(90deg, rgba(16,18,28,0.92) 0%, rgba(16,18,28,0.62) 50%, rgba(16,18,28,0.92) 100%)",
+                        : "linear-gradient(90deg, rgba(16,18,28,0.92) 0%, rgba(16,18,28,0.58) 50%, rgba(16,18,28,0.92) 100%)",
                     }}
                   />
                   {raidWf > 0 && (
@@ -1265,7 +1248,7 @@ export function RaidTab() {
                     {/* Left: Ally Raiders */}
                     <div className="sm:col-span-5 flex flex-col gap-1.5">
                       <span className="text-[10px] font-sans font-bold uppercase tracking-[0.14em] text-[#6ec89a]">
-                        Đội Đột Kích ({heroUnits.length > 0 ? heroUnits.filter(u=>u.hp>0).length : selectedUids.length})
+                        Đội Đột Kích ({heroUnits.length > 0 ? heroUnits.filter(u=>u.hp>0).length : selectedUids.length}/4)
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {(heroUnits.length > 0 ? heroUnits : selectedUids.map(uid => heroes.find(h => h.uid === uid)).filter(Boolean)).map((entry: any) => {
@@ -1284,11 +1267,12 @@ export function RaidTab() {
                                 dead && "opacity-40 grayscale"
                               )}
                             >
-                              <div className="mx-auto size-9 rounded-md overflow-hidden border border-[#c79a4b]/40 bg-[#0d1018]">
+                              <div className="relative mx-auto flex h-11 w-12 items-end justify-center">
+                                <span className="octo-sprite-shadow h-1.5 w-9 bottom-0" aria-hidden />
                                 {src ? (
-                                  <img src={src} alt={name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(tplId)} />
+                                  <img decoding="async" src={src} alt={name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(tplId, "relative z-10 octo-sprite-drop")} />
                                 ) : (
-                                  <Users className="size-4 m-2.5 text-[#b9b4aa]" />
+                                  <Users className="size-4 m-2.5 text-[#b9b4aa] self-center" />
                                 )}
                               </div>
                               <p className="mt-0.5 text-[10px] font-sans font-bold truncate text-[#f4ecd8]">
@@ -1306,7 +1290,13 @@ export function RaidTab() {
                           )
                         })}
                         {selectedUids.length === 0 && heroUnits.length === 0 && (
-                          <span className="text-[11px] text-[#b9b4aa]">Chưa chọn tướng bên phải</span>
+                          <button
+                            type="button"
+                            onClick={() => { playSound("ui_click"); setRaidOverlay("squad") }}
+                            className="rpg-plate px-3 py-2 text-[11px] font-semibold text-[#f8de7e] cursor-pointer"
+                          >
+                            + Chọn anh hùng ra trận
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1326,10 +1316,10 @@ export function RaidTab() {
                     </div>
 
                     {/* Right: Boss Portrait & Bar */}
-                    <div className="sm:col-span-5 flex flex-col items-center lg:items-end gap-1.5 min-w-0">
-                      <div className="flex flex-col-reverse lg:flex-row items-center lg:items-end gap-2 w-full lg:justify-end min-w-0">
-                        <div className="w-full lg:w-auto lg:flex-1 min-w-0 text-center lg:text-right">
-                          <div className="flex items-center justify-center lg:justify-end gap-1.5 flex-wrap">
+                    <div className="sm:col-span-5 flex flex-col items-center sm:items-end gap-1.5 min-w-0">
+                      <div className="flex flex-col-reverse sm:flex-row items-center sm:items-end gap-2 w-full sm:justify-end min-w-0">
+                        <div className="w-full sm:w-auto sm:flex-1 min-w-0 text-center sm:text-right">
+                          <div className="flex items-center justify-center sm:justify-end gap-1.5 flex-wrap">
                             <h2 className={cn("font-display font-black text-sm sm:text-base truncate", rs.text)}>
                               {boss.name}
                             </h2>
@@ -1387,130 +1377,106 @@ export function RaidTab() {
                   </div>
                 </div>
 
-                {/* Stats */}
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[10px]">
-                  {([
-                    ["Công",boss.baseStats.atk.toLocaleString()],
-                    ["Giáp",boss.baseStats.def.toLocaleString()],
-                    ["Tốc độ",boss.baseStats.spd],
-                    ["Chí mạng",`${Math.round(boss.baseStats.critRate*100)}%`],
-                    ["ST CM",`${boss.baseStats.critDmg.toFixed(1)}x`],
-                    ["Kích cỡ",boss.spawnSize===2?"2 ô":"1 ô"],
-                  ] as [string,string|number][]).map(([label,val])=>(
-                    <div key={label} className="flex flex-col items-center px-1.5 py-1 rounded bg-background/50 border border-border/50">
-                      <span className="text-muted-foreground text-[10px]">{label}</span>
-                      <span className="font-mono font-bold tabular-nums">{val}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Skills & Passives compact grid */}
-                <div className="grid sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider mb-1">
-                      Kỹ Năng Thủ Lĩnh <span className="text-[10px] normal-case font-normal">(di chuột xem)</span>
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {bossSkillDefs.map((def,i)=>(
-                        <SkillBadge key={def.id} def={def} cd={bossCooldowns[i]??0}/>
-                      ))}
-                    </div>
+                {/* Compact action bar + Layer 2 drill-down buttons */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Battle controls */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {!isRunning&&!result&&(
+                      <Button size="sm" onClick={startBattle} disabled={selectedUids.length===0||!canRaid} className="btn-gold rpg-cta-gold font-sans font-bold gap-1.5 h-8.5 px-4">
+                        <Play className="size-3.5"/>{canRaid?"Bắt Đầu Đột Kích":"Hết lượt hôm nay"}
+                      </Button>
+                    )}
+                    {isRunning&&(
+                      <Button size="sm" variant="outline" onClick={()=>{playSound("ui_click");runRef.current=false;setIsRunning(false)}} className="gap-1.5 h-8.5">
+                        <Pause className="size-3.5"/>Tạm Dừng
+                      </Button>
+                    )}
+                    {!isRunning&&!result&&turnCount>0&&(
+                      <Button size="sm" variant="outline" onClick={()=>{playSound("ui_click");runRef.current=true;setIsRunning(true)}} className="gap-1.5 h-8.5">
+                        <Play className="size-3.5"/>Tiếp Tục
+                      </Button>
+                    )}
+                    {result && (
+                      <Button
+                        size="sm"
+                        disabled={isGenerating || !canRaid}
+                        onClick={() => handleGenerate(result === "win" ? floor : boss?.floor)}
+                        variant={result === "win" ? "default" : "destructive"}
+                        className="font-sans font-bold gap-1.5 h-8.5"
+                      >
+                        <RotateCcw className="size-3.5" />
+                        {!canRaid
+                          ? `Hết lượt · ${countdown}`
+                          : result === "win"
+                            ? `Tầng ${floor} — Triệu Hồi Mới`
+                            : "Thử Lại Tầng Này"}
+                      </Button>
+                    )}
+                    {(isRunning||turnCount>0)&&(
+                      <span className="flex items-center gap-1 text-xs text-[#c7c0b2] tabular-nums">
+                        {isRunning && <Swords className="size-3.5 text-[#e2b154]" />}
+                        Lượt {turnCount} · H{snap?.round??1}
+                      </span>
+                    )}
                   </div>
-                  {bossPassiveDefs.length>0&&(
-                    <div className="text-frame-prose p-2.5">
-                      <p className="text-[10px] text-[#e8a87c] font-sans font-bold uppercase tracking-wider mb-1">Nội Tại Thủ Lĩnh</p>
-                      <div className="space-y-1">
-                        {bossPassiveDefs.map(def=>(
-                          <div key={def.id} className="text-[11px] leading-relaxed">
-                            <span className="font-bold text-[#e8a87c]">✦ {def.name}:</span>
-                            <span className="text-[#dfd6c3] ml-1">{def.description}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
 
-                {/* Phases */}
-                {boss.phases.length>1&&(
-                  <div className="text-frame-prose p-2.5 space-y-1">
-                    {boss.phases.map((p,i)=>{
-                      const cur=boss.phases.indexOf(currentPhase??boss.phases[0])
-                      return (
-                        <div key={i} className={cn("flex items-center gap-2 text-[11px]",i===cur?"font-bold text-[#f8f1e0]":"text-[#b9b4aa]")}>
-                          <div className="w-2 h-2 rounded-full shrink-0" style={{background:p.auraColor}}/>
-                          <span>Giai đoạn {p.phaseNumber} ({Math.round(p.hpThreshold*100)}%):</span>
-                          <span className="truncate">{p.description}</span>
-                          {i===cur&&<span className="text-[10px] text-[#e2b154] font-bold ml-auto shrink-0">ĐANG KÍCH HOẠT</span>}
-                        </div>
-                      )
-                    })}
+                  {/* Layer 2 popup triggers */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => { playSound("ui_click"); setRaidOverlay("squad") }}
+                      className="rpg-plate flex h-8 items-center gap-1.5 px-2.5 text-[11px] font-semibold text-[#f8de7e] cursor-pointer"
+                    >
+                      <Users className="size-3.5" />
+                      Đội Hình ({selectedUids.length}/4)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { playSound("ui_click"); setRaidOverlay("boss") }}
+                      className="rpg-plate flex h-8 items-center gap-1.5 px-2.5 text-[11px] font-semibold text-[#f29e92] cursor-pointer"
+                    >
+                      <Skull className="size-3.5" />
+                      Thông Tin Boss
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { playSound("ui_click"); setRaidOverlay("log") }}
+                      className="rpg-plate flex h-8 items-center gap-1.5 px-2.5 text-[11px] font-semibold text-[#a8d0ee] cursor-pointer"
+                    >
+                      <Swords className="size-3.5" />
+                      Nhật Ký ({logs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { playSound("ui_click"); setRaidOverlay("rules") }}
+                      className="rpg-plate flex h-8 items-center gap-1 px-2 text-[11px] font-semibold text-[#d7cfc0] cursor-pointer"
+                      title="Cơ chế đột kích"
+                    >
+                      <Info className="size-3.5 text-[#7ab6e8]" />
+                      <span className="hidden sm:inline">Cơ Chế</span>
+                    </button>
                   </div>
-                )}
-
-                {/* Lore */}
-                <div className="text-frame-lore px-3 py-2 text-[11px] text-[#dfd6c3] italic leading-relaxed">
-                  {boss.lore} <span className="text-[#8cc7f3] not-italic font-medium">· {boss.lore_skills}</span>
                 </div>
+
+                {/* WarFire notice if active */}
+                {(isRunning||turnCount>0)&&(()=>{
+                  const round = snap?.round??1
+                  const stage = warFireStage(round)
+                  const roundsLeft = WAR_FIRE_START_ROUND - round
+                  if (stage > 0) return (
+                    <div className="text-[10.5px] font-bold bg-[#e05d4e]/20 text-[#f29f95] border border-[#e05d4e]/45 rounded-md px-2.5 py-1">
+                      Chiến Hỏa Bậc {stage}/{WAR_FIRE_MAX_STAGE} · -{Math.round(warFireDmgPct(stage)*100)}% Máu · Hồi máu -{Math.round(warFireHealReduction(stage)*100)}%
+                    </div>
+                  )
+                  if (roundsLeft<=3&&roundsLeft>0) return (
+                    <div className="text-[10.5px] bg-[#e8a87c]/18 text-[#e8a87c] border border-[#e8a87c]/40 rounded-md px-2.5 py-1">
+                      Chiến Hỏa sau {roundsLeft} hiệp
+                    </div>
+                  )
+                  return null
+                })()}
               </CardContent>
             </Card>
-
-            {/* CONTROLS */}
-            <div className="flex items-center gap-2 flex-wrap shrink-0 px-0.5">
-              {!isRunning&&!result&&(
-                <Button size="sm" onClick={startBattle} disabled={selectedUids.length===0||!canRaid} className="btn-gold font-sans font-semibold gap-1.5 h-8">
-                  <Play className="size-3.5"/>{canRaid?"Bắt Đầu Đột Kích":"Hết lượt hôm nay"}
-                </Button>
-              )}
-              {isRunning&&(
-                <Button size="sm" variant="outline" onClick={()=>{playSound("ui_click");runRef.current=false;setIsRunning(false)}} className="gap-1.5 h-8">
-                  <Pause className="size-3.5"/>Tạm Dừng
-                </Button>
-              )}
-              {!isRunning&&!result&&turnCount>0&&(
-                <Button size="sm" variant="outline" onClick={()=>{playSound("ui_click");runRef.current=true;setIsRunning(true)}} className="gap-1.5 h-8">
-                  <Play className="size-3.5"/>Tiếp Tục
-                </Button>
-              )}
-              {result && (
-                <Button
-                  size="sm"
-                  disabled={isGenerating || !canRaid}
-                  onClick={() => handleGenerate(result === "win" ? floor : boss?.floor)}
-                  variant={result === "win" ? "default" : "destructive"}
-                  className="font-sans font-semibold gap-1.5 h-8"
-                >
-                  <RotateCcw className="size-3.5" />
-                  {!canRaid
-                    ? `Hết lượt · Hồi sau ${countdown}`
-                    : result === "win"
-                      ? `Tầng ${floor} — Triệu Hồi Mới`
-                      : "Thử Lại Tầng Này"}
-                </Button>
-              )}
-              {(isRunning||turnCount>0)&&(
-                <span className="flex items-center gap-1.5 text-xs text-[#c7c0b2] tabular-nums">
-                  {isRunning && <Swords className="size-3.5 text-[#e2b154]" />}
-                  Lượt {turnCount} · Hiệp {snap?.round??1}
-                </span>
-              )}
-              {(isRunning||turnCount>0)&&(()=>{
-                const round = snap?.round??1
-                const stage = warFireStage(round)
-                const roundsLeft = WAR_FIRE_START_ROUND - round
-                if (stage > 0) return (
-                  <span className="text-[10px] font-bold bg-[#e05d4e]/20 text-[#f29f95] border border-[#e05d4e]/45 rounded-md px-2 py-0.5">
-                    Chiến Hỏa Bậc {stage}/{WAR_FIRE_MAX_STAGE} · -{Math.round(warFireDmgPct(stage)*100)}% Máu · Hồi máu -{Math.round(warFireHealReduction(stage)*100)}%
-                  </span>
-                )
-                if (roundsLeft<=3&&roundsLeft>0) return (
-                  <span className="text-[10px] bg-[#e8a87c]/18 text-[#e8a87c] border border-[#e8a87c]/40 rounded-md px-2 py-0.5">
-                    Chiến Hỏa sau {roundsLeft} hiệp
-                  </span>
-                )
-                return null
-              })()}
-            </div>
 
             {/* HERO LIVE CARDS */}
             {heroUnits.length>0&&(
@@ -1520,18 +1486,19 @@ export function RaidTab() {
                   const Icon=ROLE_ICON[u.role]??Sword
                   const portraitSrc = resolveHeroAvatarSrc(u.templateId)
                   return (
-                    <Card key={u.uid} className={cn("p-2 space-y-1 transition-opacity",dead&&"opacity-40")}>
+                    <Card key={u.uid} className={cn("p-2 space-y-1 transition-opacity bg-[#121a26]/90 border-[#c79a4b]/28",dead&&"opacity-40")}>
                       <div className="flex items-center gap-2">
-                        <div className="size-8 rounded-lg bg-[#081024] border border-[#e2b154]/40 overflow-hidden flex items-center justify-center shrink-0">
+                        <div className="relative flex h-10 w-10 items-end justify-center shrink-0">
+                          <span className="octo-sprite-shadow h-1.5 w-7 bottom-0" aria-hidden />
                           {portraitSrc ? (
-                            <img
+                            <img decoding="async"
                               src={portraitSrc}
                               alt={u.name}
                               referrerPolicy="no-referrer"
-                              className={getHeroAvatarImgClass(u.templateId)}
+                              className={getHeroAvatarImgClass(u.templateId, "relative z-10 octo-sprite-drop")}
                             />
                           ) : (
-                            <Icon className="size-4 text-muted-foreground"/>
+                            <Icon className="size-4 text-muted-foreground self-center"/>
                           )}
                         </div>
                         <div className="min-w-0">
@@ -1561,14 +1528,14 @@ export function RaidTab() {
 
             {/* RESULT */}
             {result&&(
-              <Card className={cn("border-2 overflow-hidden shrink-0",result==="win"?"border-[#e2b154]/60 bg-[#e2b154]/5":"border-[#e05d4e]/60 bg-[#e05d4e]/5")}>
-                <CardContent className="p-4 space-y-3">
+              <Card className={cn("border-2 overflow-hidden shrink-0",result==="win"?"border-[#e2b154]/60 bg-[#231d11]/92":"border-[#e05d4e]/60 bg-[#26141a]/92")}>
+                <CardContent className="p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
-                      <p className={cn("font-fantasy font-black text-xl",result==="win"?"text-[#f8de7e]":"text-[#e05d4e]")}>
+                      <p className={cn("font-fantasy font-black text-lg",result==="win"?"text-[#f8de7e]":"text-[#e05d4e]")}>
                         {result==="win"?"🏆 CHIẾN THẮNG!":"💔 THẤT BẠI!"}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-[#d0c9ba]">
                         {result==="win"
                           ?`Tiêu diệt ${boss?.name} (Tầng ${boss?.floor ?? floor}) sau ${snap?.turn??turnCount} lượt! Hồi lượt kế sau ${countdown}.`
                           :"Tất cả anh hùng đã ngã xuống. Hãy tăng cường đội hình và thử lại!"}
@@ -1577,45 +1544,28 @@ export function RaidTab() {
                   </div>
 
                   {result==="win"&&raidReward&&(
-                    <div className="rounded-xl border border-[#e2b154]/30 bg-[#e2b154]/5 p-3 space-y-2.5">
-                      <div className="grid grid-cols-3 gap-2">
-                        <div className="flex items-center justify-center gap-2 rounded-lg bg-background/50 border border-[#e2b154]/20 py-2 px-2">
-                          <span className="text-lg">🪙</span>
-                          <div>
-                            <div className="font-bold text-[#f8de7e] text-xs tabular-nums">+{raidReward.gold.toLocaleString()}</div>
-                            <div className="text-[10px] text-muted-foreground">Vàng</div>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-center gap-2 rounded-lg bg-background/50 border border-[#7ab6e8]/25 py-2 px-2">
-                          <span className="text-lg">💎</span>
-                          <div>
-                            <div className="font-bold text-[#7ab6e8] text-xs tabular-nums">+{raidReward.gems}</div>
-                            <div className="text-[10px] text-muted-foreground">Đá Quý</div>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-center gap-2 rounded-lg bg-background/50 border border-[#6ec89a]/25 py-2 px-2">
-                          <span className="text-lg">✨</span>
-                          <div>
-                            <div className="font-bold text-[#6ec89a] text-xs tabular-nums">+{raidReward.playerXp.toLocaleString()}</div>
-                            <div className="text-[10px] text-muted-foreground">KN Chỉ Huy</div>
-                          </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="flex items-center justify-center gap-2 rounded-lg bg-black/30 border border-[#e2b154]/25 py-1.5 px-2">
+                        <span className="text-base">🪙</span>
+                        <div>
+                          <div className="font-bold text-[#f8de7e] text-xs tabular-nums">+{raidReward.gold.toLocaleString()}</div>
+                          <div className="text-[9.5px] text-muted-foreground">Vàng</div>
                         </div>
                       </div>
-
-                      <div className="flex flex-wrap gap-1.5 items-center text-[10px]">
-                        <span className="text-muted-foreground">KN Tướng (+{raidReward.heroXp.toLocaleString()}):</span>
-                        {snap?.units.filter(u=>u.side==="player").map(u=>(
-                          <span key={u.uid} className={cn(
-                            "px-1.5 py-0.5 rounded border",
-                            u.hp>0?"bg-[#6ec89a]/10 border-[#6ec89a]/35 text-[#6ec89a]":"bg-white/5 border-white/10 text-muted-foreground line-through"
-                          )}>
-                            {u.name}
-                          </span>
-                        ))}
+                      <div className="flex items-center justify-center gap-2 rounded-lg bg-black/30 border border-[#7ab6e8]/25 py-1.5 px-2">
+                        <span className="text-base">💎</span>
+                        <div>
+                          <div className="font-bold text-[#7ab6e8] text-xs tabular-nums">+{raidReward.gems}</div>
+                          <div className="text-[9.5px] text-muted-foreground">Đá Quý</div>
+                        </div>
                       </div>
-                      {raidReward.bonusReason&&(
-                        <p className="text-[10px] text-primary">Thưởng thêm: {raidReward.bonusReason}</p>
-                      )}
+                      <div className="flex items-center justify-center gap-2 rounded-lg bg-black/30 border border-[#6ec89a]/25 py-1.5 px-2">
+                        <span className="text-base">✨</span>
+                        <div>
+                          <div className="font-bold text-[#6ec89a] text-xs tabular-nums">+{raidReward.playerXp.toLocaleString()}</div>
+                          <div className="text-[9.5px] text-muted-foreground">KN Chỉ Huy</div>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </CardContent>
@@ -1623,20 +1573,24 @@ export function RaidTab() {
             )}
           </div>
 
-          {/* RIGHT: HERO SELECTION + COMBAT LOG + MECHANICS */}
-          <div className="md:col-span-5 flex flex-col gap-2.5 lg:min-h-0">
-            <Card className="ornate-border flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
-              <CardHeader className="py-2 px-3 shrink-0 border-b border-white/5">
-                <CardTitle className="text-xs sm:text-sm font-fantasy flex items-center justify-between">
-                  <span className="flex items-center gap-2">
-                    <Users className="size-4 text-amber-300"/>Chọn Anh Hùng ({selectedUids.length}/4)
-                  </span>
-                  <span className="text-[10px] font-normal text-muted-foreground">Tối đa 4 tướng</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-2.5 max-h-[260px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto grid grid-cols-1 min-[520px]:grid-cols-2 md:grid-cols-1 xl:grid-cols-2 gap-1.5 content-start">
+          {/* LAYER 2 MODALS */}
+          {raidOverlay === "squad" && (
+            <RpgLayerModal
+              depth={1}
+              maxWidth="max-w-2xl"
+              title={`Chọn Đội Đột Kích (${selectedUids.length}/4)`}
+              subtitle="Chọn tối đa 4 anh hùng tham chiến với Thủ Lĩnh"
+              icon={<Users className="size-4 text-[#f4d27d]" />}
+              onClose={() => setRaidOverlay(null)}
+              footer={
+                <Button size="sm" className="btn-gold rpg-cta-gold px-5" onClick={() => setRaidOverlay(null)}>
+                  Hoàn tất ({selectedUids.length}/4)
+                </Button>
+              }
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {heroes.length===0&&(
-                  <p className="text-xs text-muted-foreground col-span-full">Chưa có anh hùng nào.</p>
+                  <p className="text-xs text-muted-foreground col-span-full py-6 text-center">Chưa có anh hùng nào.</p>
                 )}
                 {heroes.map(owned=>{
                   const tpl=HEROES_BY_ID[owned.templateId]; if(!tpl) return null
@@ -1656,73 +1610,148 @@ export function RaidTab() {
                           :prev.length<4?[...prev,owned.uid]:prev)
                       }}
                       className={cn("w-full text-left rounded-lg border p-2 transition-colors cursor-pointer",
-                        dead?"opacity-40 cursor-not-allowed border-border/30 bg-background/20":
-                        sel?"border-amber-400/80 bg-amber-500/12":"border-border/70 bg-card/60 hover:border-primary/50")}
+                        dead?"opacity-40 cursor-not-allowed border-white/10 bg-black/20":
+                        sel?"border-amber-400/80 bg-amber-500/14":"border-white/12 bg-[#141d2b] hover:border-[#e2b154]/55")}
                     >
                       <div className="flex items-center gap-2 mb-1">
-                        <div className="size-7 rounded bg-background/60 border border-border overflow-hidden flex items-center justify-center shrink-0">
+                        <div className="relative flex h-10 w-10 items-end justify-center shrink-0">
+                          <span className="octo-sprite-shadow h-1.5 w-7 bottom-0" aria-hidden />
                           {portraitSrc ? (
-                            <img src={portraitSrc} alt={tpl.name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(tpl.id)} />
+                            <img decoding="async" src={portraitSrc} alt={tpl.name} referrerPolicy="no-referrer" className={getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop")} />
                           ) : (
-                            <Icon className="size-3.5 text-muted-foreground"/>
+                            <Icon className="size-3.5 text-muted-foreground self-center"/>
                           )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold truncate">{tpl.name}</p>
-                          <p className="text-[10px] text-muted-foreground">{dead?"Đã ngã":`Cấp ${owned.level} · ${ROLE_LABEL[tpl.role] ?? tpl.role}`}</p>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold truncate text-[#fbf3df]">{tpl.name}</p>
+                          <p className="text-[10px] text-[#aebacb]">{dead?"Đã ngã":`Cấp ${owned.level} · ${ROLE_LABEL[tpl.role] ?? tpl.role}`}</p>
                         </div>
+                        {sel && <span className="text-[10px] font-bold text-[#f8de7e] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/45">✓</span>}
                       </div>
-                      {live?(
-                        <>
-                          <HpBar current={live.hp} max={live.hpMax} colorAuto/>
-                          <p className="text-[10px] text-muted-foreground mt-0.5 tabular-nums">{live.hp.toLocaleString()}/{live.hpMax.toLocaleString()}</p>
-                        </>
-                      ):(
+                      {live ? (
+                        <HpBar current={live.hp} max={live.hpMax} colorAuto/>
+                      ) : (
                         <div className="flex gap-1 flex-wrap mt-1">
                           {tpl.skills.slice(0,3).map(sid=>{
                             const sk=SKILLS[sid]; if(!sk) return null
-                            return <span key={sid} className="text-[10px] px-1 rounded border border-border/40 text-muted-foreground">{sk.name.slice(0,6)}</span>
+                            return <span key={sid} className="text-[10px] px-1 rounded border border-white/12 text-[#b9c6d6]">{sk.name.slice(0,10)}</span>
                           })}
                         </div>
                       )}
                     </button>
                   )
                 })}
-              </CardContent>
-            </Card>
+              </div>
+            </RpgLayerModal>
+          )}
 
-            {/* BATTLE LOG */}
-            <Card className="shrink-0 overflow-hidden">
-              <CardHeader className="py-2 px-3 border-b border-white/5">
-                <CardTitle className="text-xs font-fantasy flex items-center gap-2">
-                  <Swords className="size-3.5 text-[#e05d4e]"/>Nhật Ký Chiến Đấu
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-2.5">
-                <div ref={logRef} className="h-36 overflow-y-auto space-y-0.5 text-[11px] font-mono">
-                  {logs.map((l,i)=>(
-                    <p key={`${l.id??"log"}-${i}`} className={cn("border-b border-border/20 py-0.5 leading-snug",LOG_COLOR[l.kind??""]??"text-muted-foreground")}>
-                      {l.text.replace(/\s*\[src:[^\]]*\]/g, "")}
-                    </p>
+          {raidOverlay === "boss" && (
+            <RpgLayerModal
+              depth={1}
+              maxWidth="max-w-2xl"
+              title={<span className={rs.text}>{boss.name}</span>}
+              subtitle={`${boss.title} · Tầng ${boss.floor} · ${BOSS_RARITY_LABEL[boss.rarity] ?? boss.rarity}`}
+              icon={<Skull className="size-4 text-[#f29e92]" />}
+              onClose={() => setRaidOverlay(null)}
+            >
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[10.5px]">
+                  {([
+                    ["Công",boss.baseStats.atk.toLocaleString()],
+                    ["Giáp",boss.baseStats.def.toLocaleString()],
+                    ["Tốc độ",boss.baseStats.spd],
+                    ["Chí mạng",`${Math.round(boss.baseStats.critRate*100)}%`],
+                    ["ST CM",`${boss.baseStats.critDmg.toFixed(1)}x`],
+                    ["Kích cỡ",boss.spawnSize===2?"2 ô":"1 ô"],
+                  ] as [string,string|number][]).map(([label,val])=>(
+                    <div key={label} className="flex flex-col items-center px-2 py-1.5 rounded-lg bg-[#141d2b] border border-white/10">
+                      <span className="text-[#9fb0c4] text-[10px]">{label}</span>
+                      <span className="font-mono font-bold text-[#fbf3df] tabular-nums">{val}</span>
+                    </div>
                   ))}
                 </div>
-              </CardContent>
-            </Card>
 
-            {/* Collapsible Boss Pool Info */}
-            <details className="shrink-0 rounded-xl border border-border/50 bg-card/60 px-3 py-2 text-[10px] text-muted-foreground">
-              <summary className="cursor-pointer font-sans font-semibold text-foreground flex items-center gap-1.5">
-                <Info className="size-3.5 text-[#7ab6e8]"/>
-                Kho Kỹ Năng ({BOSS_SKILL_POOL.length} chiêu · {BOSS_PASSIVE_POOL.length} nội tại) & Cơ Chế
-              </summary>
-              <div className="pt-1.5 space-y-0.5 leading-snug">
-                <p>• Xanh = sẵn sàng · Đỏ = đang hồi chiêu · Di chuột vào kỹ năng để xem chi tiết</p>
-                <p>• Thủ Lĩnh hành động 2 lượt/hiệp để cân bằng 1 chọi 4 · Là nguồn Đá Quý chính để triệu hồi tướng</p>
-                <p>• Bậc Boss theo 300 ải: Thường (1–59) · Tinh Anh (60–129) · Huyền Thoại (130–209) · Thần Thoại (210–300+)</p>
-                <p>• Tầng {RAID_TWO_SLOT_FLOOR}+ Thủ Lĩnh chiếm 2 ô · Đánh lệch quá 10 tầng dưới ải cao nhất sẽ giảm thưởng dần về 25%</p>
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] text-[#f4d27d] font-bold uppercase tracking-wider">Kỹ Năng Thủ Lĩnh</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {bossSkillDefs.map((def,i)=>(
+                      <SkillBadge key={def.id} def={def} cd={bossCooldowns[i]??0}/>
+                    ))}
+                  </div>
+                </div>
+
+                {bossPassiveDefs.length>0&&(
+                  <div className="text-frame-prose p-2.5 space-y-1">
+                    <p className="text-[10.5px] text-[#e8a87c] font-bold uppercase tracking-wider">Nội Tại Thủ Lĩnh</p>
+                    {bossPassiveDefs.map(def=>(
+                      <div key={def.id} className="text-[11px] leading-relaxed">
+                        <span className="font-bold text-[#e8a87c]">✦ {def.name}:</span>
+                        <span className="text-[#dfd6c3] ml-1">{def.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {boss.phases.length>1&&(
+                  <div className="text-frame-prose p-2.5 space-y-1">
+                    <p className="text-[10.5px] text-[#a8d0ee] font-bold uppercase tracking-wider">Giai Đoạn Chiến Đấu</p>
+                    {boss.phases.map((p,i)=>{
+                      const cur=boss.phases.indexOf(currentPhase??boss.phases[0])
+                      return (
+                        <div key={i} className={cn("flex items-center gap-2 text-[11px]",i===cur?"font-bold text-[#f8f1e0]":"text-[#b9b4aa]")}>
+                          <div className="w-2 h-2 rounded-full shrink-0" style={{background:p.auraColor}}/>
+                          <span>GĐ {p.phaseNumber} ({Math.round(p.hpThreshold*100)}%):</span>
+                          <span className="truncate">{p.description}</span>
+                          {i===cur&&<span className="text-[9.5px] text-[#e2b154] font-bold ml-auto shrink-0">HIỆN TẠI</span>}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div className="text-frame-lore px-3 py-2 text-[11px] text-[#dfd6c3] italic leading-relaxed">
+                  {boss.lore} <span className="text-[#8cc7f3] not-italic font-medium">· {boss.lore_skills}</span>
+                </div>
               </div>
-            </details>
-          </div>
+            </RpgLayerModal>
+          )}
+
+          {raidOverlay === "log" && (
+            <RpgLayerModal
+              depth={1}
+              maxWidth="max-w-xl"
+              title="Nhật Ký Đột Kích"
+              subtitle={`Lượt ${turnCount} · Hiệp ${snap?.round ?? 1}`}
+              icon={<Swords className="size-4 text-[#e05d4e]" />}
+              onClose={() => setRaidOverlay(null)}
+            >
+              <div ref={logRef} className="max-h-[58dvh] overflow-y-auto space-y-0.5 text-[11.5px] font-mono">
+                {logs.map((l,i)=>(
+                  <p key={`${l.id??"log"}-${i}`} className={cn("border-b border-white/8 py-1 leading-snug",LOG_COLOR[l.kind??""]??"text-[#cbd5e1]")}>
+                    {l.text.replace(/\s*\[src:[^\]]*\]/g, "")}
+                  </p>
+                ))}
+              </div>
+            </RpgLayerModal>
+          )}
+
+          {raidOverlay === "rules" && (
+            <RpgLayerModal
+              depth={1}
+              maxWidth="max-w-lg"
+              title="Cơ Chế Đột Kích Thủ Lĩnh"
+              subtitle={`Kho ${BOSS_SKILL_POOL.length} chiêu · ${BOSS_PASSIVE_POOL.length} nội tại`}
+              icon={<Info className="size-4 text-[#7ab6e8]" />}
+              onClose={() => setRaidOverlay(null)}
+            >
+              <div className="space-y-2 text-xs text-[#cfd8e3] leading-relaxed">
+                <p>• Thủ Lĩnh hành động 2 lượt/hiệp để cân bằng 1 chọi 4 · Là nguồn Đá Quý chính để triệu hồi tướng.</p>
+                <p>• Bậc Boss theo 300 ải: Thường (1–59) · Tinh Anh (60–129) · Huyền Thoại (130–209) · Thần Thoại (210–300+).</p>
+                <p>• Tầng {RAID_TWO_SLOT_FLOOR}+ Thủ Lĩnh chiếm 2 ô · Đánh lệch quá 10 tầng dưới ải cao nhất sẽ giảm thưởng dần về 25%.</p>
+                <p>• Giới hạn {RAIDS_PER_DAY} lượt mỗi ngày game (10 phút thực tế). Hồi lượt sau <span className="font-mono font-bold text-[#6ec89a]">{countdown}</span>.</p>
+              </div>
+            </RpgLayerModal>
+          )}
         </div>
       )}
     </div>

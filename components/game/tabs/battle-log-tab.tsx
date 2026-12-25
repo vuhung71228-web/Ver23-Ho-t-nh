@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useGameSelector } from "@/lib/game/state/store"
 import { RARITY_TEXT_CLASS, RARITY_BG_CLASS } from "@/lib/game/data/rarity"
 import type { BattleRecord, BattleHeroSnapshot, Rarity } from "@/lib/game/types"
@@ -83,12 +83,25 @@ function BattleDetail({ record, onClose }: { record: BattleRecord; onClose: () =
   const [tab, setTab] = useState<"summary" | "log" | "teams">("summary")
   const { playSound } = useSound()
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        playSound("ui_click")
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onClose, playSound])
+
   const playerDead = record.playerTeam.filter(h => h.dead).length
   const enemyDead  = record.enemyTeam.filter(h => h.dead).length
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/78 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/86"
       onClick={onClose}
     >
       <div
@@ -380,8 +393,10 @@ function BattleRow({ record, onClick }: { record: BattleRecord; onClick: () => v
   )
 }
 
+const EMPTY_HISTORY: BattleRecord[] = []
+
 export function BattleLogTab() {
-  const history = useGameSelector(s => s.battleHistory ?? [])
+  const history = useGameSelector(s => s.battleHistory ?? EMPTY_HISTORY)
   const { playSound } = useSound()
   const [selected, setSelected] = useState<BattleRecord | null>(null)
   const [filterResult, setFilterResult] = useState<"all" | "victory" | "defeat">("all")

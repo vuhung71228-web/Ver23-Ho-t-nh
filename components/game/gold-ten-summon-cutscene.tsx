@@ -12,22 +12,20 @@ import {
   type GoldSingleHeroResult,
 } from "@/components/game/gold-single-summon-cutscene"
 
-import farPovImg from "@/src/assets/images/gold_tavern_far_pov_1797165976182.jpg"
-import walkStep1Img from "@/src/assets/images/tavern_walk_step1_1797176842293.jpg"
-import walkStep2Img from "@/src/assets/images/tavern_walk_b_1797177809108.jpg"
-import walkStep3Img from "@/src/assets/images/tavern_walk_c_1797177808500.jpg"
-import approachMidImg from "@/src/assets/images/gold_tavern_approach_mid_1797162342053.jpg"
-import walkTilt1Img from "@/src/assets/images/tavern_walk_tilt1_1797176845136.jpg"
-import tiltBridgeImg from "@/src/assets/images/gold_tilt_bridge_clean.webp"
-import tableEmptyImg from "@/src/assets/images/gold_table_empty_surface_1797165980651.jpg"
-import dealerArmLeftImg from "@/src/assets/images/gold_dealer_arm_left.webp"
-import dealerArmRightImg from "@/src/assets/images/gold_dealer_arm_right.webp"
-
-import cardBackImg from "@/src/assets/images/gold_card_h_back_clean.webp"
-import cardFrontImg from "@/src/assets/images/gold_card_h_front_clean.webp"
-import crystalBurstImg from "@/src/assets/images/summon_v5_burst.webp"
-import energySwirlImg from "@/src/assets/images/summon_v5_swirl.webp"
-
+const farPovImg = "/assets/images/gold_tavern_far_pov_1797165976182.jpg"
+const walkStep1Img = "/assets/images/tavern_walk_step1_1797176842293.jpg"
+const walkStep2Img = "/assets/images/tavern_walk_b_1797177809108.jpg"
+const walkStep3Img = "/assets/images/tavern_walk_c_1797177808500.jpg"
+const approachMidImg = "/assets/images/gold_tavern_approach_mid_1797162342053.jpg"
+const walkTilt1Img = "/assets/images/tavern_walk_tilt1_1797176845136.jpg"
+const tiltBridgeImg = "/assets/images/gold_tilt_bridge_clean.webp"
+const tableEmptyImg = "/assets/images/gold_table_empty_surface_1797165980651.jpg"
+const dealerArmLeftImg = "/assets/images/gold_dealer_arm_left.webp"
+const dealerArmRightImg = "/assets/images/gold_dealer_arm_right.webp"
+const cardBackImg = "/assets/images/gold_card_h_back_clean.webp"
+const cardFrontImg = "/assets/images/gold_card_h_front_clean.webp"
+const crystalBurstImg = "/assets/images/summon_v5_burst.webp"
+const energySwirlImg = "/assets/images/summon_v5_swirl.webp"
 type TavernTenAct =
   | "walk"
   | "tilt"
@@ -120,39 +118,29 @@ const SLOT_POS_PCT: ReadonlyArray<{ x: number; y: number; col: number; row: numb
 const GOLD_WALK_VIDEO_SRC = "/assets/gold-tavern-walk.mp4"
 
 const WALK_FRAME_SRCS = [
-  farPovImg.src,
-  walkStep1Img.src,
-  walkStep2Img.src,
-  walkStep3Img.src,
-  approachMidImg.src,
+  farPovImg,
+  walkStep1Img,
+  walkStep2Img,
+  walkStep3Img,
+  approachMidImg,
 ] as const
 
 const INTERACTIVE_TEN_SRCS = [
-  tableEmptyImg.src,
-  dealerArmLeftImg.src,
-  dealerArmRightImg.src,
-  cardBackImg.src,
-  cardFrontImg.src,
-  crystalBurstImg.src,
-  energySwirlImg.src,
+  tableEmptyImg,
+  dealerArmLeftImg,
+  dealerArmRightImg,
+  cardBackImg,
+  cardFrontImg,
+  crystalBurstImg,
+  energySwirlImg,
 ] as const
 
 let preloadedVideoBlobUrl: string | null = null
-let videoPreloadPromise: Promise<string | null> | null = null
 
 function preloadGoldVideoBlob(): Promise<string | null> {
-  if (typeof window === "undefined") return Promise.resolve(null)
-  if (preloadedVideoBlobUrl) return Promise.resolve(preloadedVideoBlobUrl)
-  if (videoPreloadPromise) return videoPreloadPromise
-  videoPreloadPromise = fetch(GOLD_WALK_VIDEO_SRC)
-    .then((res) => (res.ok ? res.blob() : null))
-    .then((blob) => {
-      if (!blob || blob.size === 0) return null
-      preloadedVideoBlobUrl = URL.createObjectURL(blob)
-      return preloadedVideoBlobUrl
-    })
-    .catch(() => null)
-  return videoPreloadPromise
+  // Walk-in renders crisp pre-decoded still frames directly (videoFallback=true),
+  // so avoid downloading the unused 1.4MB MP4 blob on every Summon tab visit.
+  return Promise.resolve(preloadedVideoBlobUrl)
 }
 
 function decodeImageSrcs(srcs: readonly string[]): Promise<void> {
@@ -552,8 +540,29 @@ export function GoldTavernTenReveal({
     rot: -10,
     initialized: false,
   })
+  const cachedBoundsRef = useRef<{
+    overlayW: number
+    overlayH: number
+    boardLeft: number
+    boardTop: number
+    boardW: number
+    boardH: number
+    armW: number
+    armH: number
+    ready: boolean
+  }>({
+    overlayW: 0,
+    overlayH: 0,
+    boardLeft: 0,
+    boardTop: 0,
+    boardW: 0,
+    boardH: 0,
+    armW: 0,
+    armH: 0,
+    ready: false,
+  })
 
-  // Shared 3D Table Board -> Upright Showcase Formation
+  // Shared Table Board -> Upright Showcase Formation
   const boardTiltRef = useRef<HTMLDivElement>(null)
   const deckCarrierRef = useRef<HTMLDivElement>(null)
   const deckShadowRef = useRef<HTMLDivElement>(null)
@@ -637,21 +646,67 @@ export function GoldTavernTenReveal({
         if (!walkVideoRef.current.paused) walkVideoRef.current.pause()
       }
       if (stageShakeRef.current) stageShakeRef.current.style.transform = "none"
-      if (walkCorridorRef.current) walkCorridorRef.current.style.opacity = "0"
-      if (tiltFrame1Ref.current) tiltFrame1Ref.current.style.opacity = "0"
-      if (tiltBridgeRef.current) tiltBridgeRef.current.style.opacity = "0"
+      if (walkPovWrapRef.current) {
+        walkPovWrapRef.current.style.opacity = "0"
+        walkPovWrapRef.current.style.visibility = "hidden"
+      }
+      if (walkCorridorRef.current) {
+        walkCorridorRef.current.style.opacity = "0"
+        walkCorridorRef.current.style.visibility = "hidden"
+      }
+      if (tiltFrame1Ref.current) {
+        tiltFrame1Ref.current.style.opacity = "0"
+        tiltFrame1Ref.current.style.visibility = "hidden"
+      }
+      if (tiltBridgeRef.current) {
+        tiltBridgeRef.current.style.opacity = "0"
+        tiltBridgeRef.current.style.visibility = "hidden"
+      }
       if (tiltVeilRef.current) tiltVeilRef.current.style.opacity = "0"
-      if (armsOverlayRef.current) armsOverlayRef.current.style.opacity = "0"
-      if (deckCarrierRef.current) deckCarrierRef.current.style.opacity = "0"
-      if (spreadTrailTopRef.current) spreadTrailTopRef.current.style.opacity = "0"
-      if (spreadTrailDropRef.current) spreadTrailDropRef.current.style.opacity = "0"
-      if (spreadTrailBotRef.current) spreadTrailBotRef.current.style.opacity = "0"
-      if (flipStreakTopRef.current) flipStreakTopRef.current.style.opacity = "0"
-      if (flipStreakDropRef.current) flipStreakDropRef.current.style.opacity = "0"
-      if (flipStreakBotRef.current) flipStreakBotRef.current.style.opacity = "0"
-      if (swirlWrapRef.current) swirlWrapRef.current.style.opacity = "0"
-      if (impactShockRef.current) impactShockRef.current.style.opacity = "0"
-      if (climaxBurstRef.current) climaxBurstRef.current.style.opacity = "0"
+      if (armsOverlayRef.current) {
+        armsOverlayRef.current.style.opacity = "0"
+        armsOverlayRef.current.style.visibility = "hidden"
+      }
+      if (deckCarrierRef.current) {
+        deckCarrierRef.current.style.opacity = "0"
+        deckCarrierRef.current.style.visibility = "hidden"
+      }
+      if (spreadTrailTopRef.current) {
+        spreadTrailTopRef.current.style.opacity = "0"
+        spreadTrailTopRef.current.style.visibility = "hidden"
+      }
+      if (spreadTrailDropRef.current) {
+        spreadTrailDropRef.current.style.opacity = "0"
+        spreadTrailDropRef.current.style.visibility = "hidden"
+      }
+      if (spreadTrailBotRef.current) {
+        spreadTrailBotRef.current.style.opacity = "0"
+        spreadTrailBotRef.current.style.visibility = "hidden"
+      }
+      if (flipStreakTopRef.current) {
+        flipStreakTopRef.current.style.opacity = "0"
+        flipStreakTopRef.current.style.visibility = "hidden"
+      }
+      if (flipStreakDropRef.current) {
+        flipStreakDropRef.current.style.opacity = "0"
+        flipStreakDropRef.current.style.visibility = "hidden"
+      }
+      if (flipStreakBotRef.current) {
+        flipStreakBotRef.current.style.opacity = "0"
+        flipStreakBotRef.current.style.visibility = "hidden"
+      }
+      if (swirlWrapRef.current) {
+        swirlWrapRef.current.style.opacity = "0"
+        swirlWrapRef.current.style.visibility = "hidden"
+      }
+      if (impactShockRef.current) {
+        impactShockRef.current.style.opacity = "0"
+        impactShockRef.current.style.visibility = "hidden"
+      }
+      if (climaxBurstRef.current) {
+        climaxBurstRef.current.style.opacity = "0"
+        climaxBurstRef.current.style.visibility = "hidden"
+      }
       dustSkidRefs.current.forEach((el) => {
         if (el) el.style.opacity = "0"
       })
@@ -660,20 +715,23 @@ export function GoldTavernTenReveal({
       if (tableLayerRef.current) {
         const breathe = 1.028 + Math.sin(s * 0.36) * 0.008
         const driftX = Math.sin(s * 0.24) * 0.22 * ramp
+        tableLayerRef.current.style.visibility = "visible"
         tableLayerRef.current.style.opacity = "1"
-        tableLayerRef.current.style.filter = "blur(7.5px)"
+        tableLayerRef.current.style.filter = "none"
         tableLayerRef.current.style.transform = `translate3d(${driftX.toFixed(3)}%, 0, 0) scale3d(${breathe.toFixed(4)}, ${breathe.toFixed(4)}, 1)`
       }
       if (tableDimRef.current) {
-        tableDimRef.current.style.opacity = "0.76"
+        tableDimRef.current.style.opacity = "0.82"
       }
       if (rarityHaloRef.current) {
         const pulse = 1 + Math.sin(s * 1.7) * 0.045
+        rarityHaloRef.current.style.visibility = "visible"
         rarityHaloRef.current.style.opacity = hasHighRarity ? "0.78" : "0.52"
         rarityHaloRef.current.style.transform = `scale3d(${pulse.toFixed(4)}, ${pulse.toFixed(4)}, 1)`
       }
       if (boardTiltRef.current) {
-        boardTiltRef.current.style.transform = "perspective(1200px) rotateX(0deg) translate3d(0, -1.5%, 0) scale3d(1, 1, 1)"
+        boardTiltRef.current.style.visibility = "visible"
+        boardTiltRef.current.style.transform = "translate3d(0, -1.5%, 0) scale3d(1, 1, 1)"
       }
 
       for (let i = 0; i < cards.length; i++) {
@@ -688,6 +746,7 @@ export function GoldTavernTenReveal({
         if (motionEl) {
           const floatY = Math.sin(s * 1.6 + phase) * 4.2 * ramp
           const tiltZ = Math.sin(s * 1.0 + phase) * 0.55 * ramp
+          motionEl.style.visibility = "visible"
           motionEl.style.opacity = "1"
           motionEl.style.transform = `translate3d(0, ${floatY.toFixed(2)}px, 0) scale3d(1, 1, 1) rotateZ(${tiltZ.toFixed(3)}deg)`
         }
@@ -697,8 +756,14 @@ export function GoldTavernTenReveal({
           flipEl.style.transform = `rotateY(${idleYaw.toFixed(2)}deg) rotateX(${idlePitch.toFixed(2)}deg) scale3d(1, 1, 1)`
         }
         if (edgeEl) edgeEl.style.opacity = "0"
-        if (flashEl) flashEl.style.opacity = "0"
-        if (burstEl) burstEl.style.opacity = "0"
+        if (flashEl) {
+          flashEl.style.opacity = "0"
+          flashEl.style.visibility = "hidden"
+        }
+        if (burstEl) {
+          burstEl.style.opacity = "0"
+          burstEl.style.visibility = "hidden"
+        }
         if (shadowEl) shadowEl.style.opacity = "0"
       }
     },
@@ -735,7 +800,7 @@ export function GoldTavernTenReveal({
       if (videoFallbackRef.current) return
       videoFallbackRef.current = true
       setVideoFallback(true)
-      void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img.src, tiltBridgeImg.src])
+      void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img, tiltBridgeImg])
     }
 
     const tick = (now: number) => {
@@ -936,30 +1001,46 @@ export function GoldTavernTenReveal({
         const videoExitBlur = smooth3(invLerp(T_TABLE_IN_START, T_TABLE_LOCKED, t)) * 1.1
 
         if (walkPovWrapRef.current) {
+          walkPovWrapRef.current.style.visibility = walkFadeOut > 0.001 ? "visible" : "hidden"
           walkPovWrapRef.current.style.opacity = walkFadeOut > 0.001 ? "1" : "0"
-          walkPovWrapRef.current.style.filter =
-            videoExitBlur > 0.08 ? `blur(${videoExitBlur.toFixed(2)}px)` : "none"
-          walkPovWrapRef.current.style.transform = `perspective(1200px) rotateX(${tiltPitch.toFixed(2)}deg) translate3d(${povX.toFixed(3)}%, ${povY.toFixed(3)}%, 0) rotateZ(${povRoll.toFixed(3)}deg) scale3d(${scaleNow.toFixed(4)}, ${scaleNow.toFixed(4)}, 1)`
+          walkPovWrapRef.current.style.filter = "none"
+          if (!videoFallbackRef.current) {
+            walkPovWrapRef.current.style.transform = `translate3d(${povX.toFixed(3)}%, ${(povY + tiltPitch * 0.4).toFixed(3)}%, 0) rotate(${povRoll.toFixed(3)}deg) scale(${scaleNow.toFixed(4)})`
+          } else {
+            walkPovWrapRef.current.style.transform = "none"
+          }
         }
 
         // Dynamic hanging-lantern warm pulse synced to footsteps
         if (walkLanternPulseRef.current) {
           const flicker = 0.44 + Math.sin(t * 7.8) * 0.09 + Math.sin(t * 14.3) * 0.05 + stepPulse * gaitEnv * 0.18
-          walkLanternPulseRef.current.style.opacity = clamp01(flicker * walkFadeOut).toFixed(3)
+          const lOp = clamp01(flicker * walkFadeOut)
+          walkLanternPulseRef.current.style.visibility = lOp > 0.001 ? "visible" : "hidden"
+          walkLanternPulseRef.current.style.opacity = lOp.toFixed(3)
         }
 
         // Peripheral footstep vignette pulse (crisp impact darkening on each heel strike)
         if (walkEdgeVignetteRef.current) {
           const vigOp = clamp01((0.36 + stepPulse * gaitEnv * 0.24) * walkFadeOut)
+          walkEdgeVignetteRef.current.style.visibility = vigOp > 0.001 ? "visible" : "hidden"
           walkEdgeVignetteRef.current.style.opacity = vigOp.toFixed(3)
         }
       } else {
         if (walkVideoRef.current && walkVideoRef.current.playbackRate !== 1) {
           walkVideoRef.current.playbackRate = 1
         }
-        if (walkPovWrapRef.current) walkPovWrapRef.current.style.opacity = "0"
-        if (walkLanternPulseRef.current) walkLanternPulseRef.current.style.opacity = "0"
-        if (walkEdgeVignetteRef.current) walkEdgeVignetteRef.current.style.opacity = "0"
+        if (walkPovWrapRef.current) {
+          walkPovWrapRef.current.style.opacity = "0"
+          walkPovWrapRef.current.style.visibility = "hidden"
+        }
+        if (walkLanternPulseRef.current) {
+          walkLanternPulseRef.current.style.opacity = "0"
+          walkLanternPulseRef.current.style.visibility = "hidden"
+        }
+        if (walkEdgeVignetteRef.current) {
+          walkEdgeVignetteRef.current.style.opacity = "0"
+          walkEdgeVignetteRef.current.style.visibility = "hidden"
+        }
       }
 
       // ─── Fallback Still-Image Walk & Tilt ──────────────────────────────────
@@ -970,11 +1051,12 @@ export function GoldTavernTenReveal({
         if (walkCorridorRef.current) {
           const corridorCovered = smooth5(invLerp(T_TILT1_PEAK + 0.02, T_TILT1_PEAK + 0.06, t))
           const corridorOut = 1 - corridorCovered
+          walkCorridorRef.current.style.visibility = corridorOut > 0.001 ? "visible" : "hidden"
           walkCorridorRef.current.style.opacity = corridorOut.toFixed(4)
           if (corridorOut > 0.001) {
-            const pitchDownDeg = walkTiltEase * -4.2
             const tiltShiftY = walkTiltEase * -3.8
-            walkCorridorRef.current.style.transform = `perspective(1200px) rotateX(${pitchDownDeg.toFixed(2)}deg) translate3d(${walk.swayX.toFixed(3)}%, ${(walk.bobY + tiltShiftY).toFixed(3)}%, 0) rotateZ(${walk.rollDeg.toFixed(3)}deg)`
+            const tiltSc = 1 + walkTiltEase * 0.04
+            walkCorridorRef.current.style.transform = `translate3d(${walk.swayX.toFixed(3)}%, ${(walk.bobY + tiltShiftY).toFixed(3)}%, 0) rotate(${walk.rollDeg.toFixed(3)}deg) scale(${tiltSc.toFixed(4)})`
             if (skylightShaftsRef.current) {
               const shaftOp = (0.36 + Math.sin(t * 1.1) * 0.06) * (1 - smooth5(invLerp(T_WALK_END - 0.85, T_TILT1_PEAK, t)))
               skylightShaftsRef.current.style.opacity = clamp01(shaftOp).toFixed(3)
@@ -994,6 +1076,7 @@ export function GoldTavernTenReveal({
               const next = idx < frameWindows.length - 1 ? frameWindows[idx + 1] : null
               const coveredByNext = next ? smooth5(invLerp(next.inEnd + 0.005, next.inEnd + 0.025, p)) : 0
               const op = clamp01(fadeIn * (1 - coveredByNext))
+              imgEl.style.visibility = op > 0.001 ? "visible" : "hidden"
               imgEl.style.opacity = op.toFixed(4)
               if (op > 0.001) {
                 const scaleEndP = next ? Math.min(1, next.inEnd + 0.025) : 1
@@ -1009,13 +1092,13 @@ export function GoldTavernTenReveal({
           const t1In = smooth5(invLerp(T_TILT_START, T_TILT1_PEAK, t))
           const t1Covered = smooth5(invLerp(T_BRIDGE_LOCK + 0.02, T_BRIDGE_LOCK + 0.06, t))
           const t1Op = clamp01(t1In * (1 - t1Covered))
+          tiltFrame1Ref.current.style.visibility = t1Op > 0.001 ? "visible" : "hidden"
           tiltFrame1Ref.current.style.opacity = t1Op.toFixed(4)
           if (t1Op > 0.001) {
             const p1 = invLerp(T_TILT_START, T_BRIDGE_LOCK + 0.04, t)
-            const pitch1 = lerp(-3.5, 1.5, easeInOutCubic(p1))
             const panY1 = lerp(3.5, -5.0, easeInOutCubic(p1))
             const sc1 = lerp(1.12, 1.18, easeOutCubic(p1))
-            tiltFrame1Ref.current.style.transform = `perspective(1200px) rotateX(${pitch1.toFixed(2)}deg) translate3d(0, ${panY1.toFixed(2)}%, 0) scale3d(${sc1.toFixed(4)}, ${sc1.toFixed(4)}, 1)`
+            tiltFrame1Ref.current.style.transform = `translate3d(0, ${panY1.toFixed(2)}%, 0) scale3d(${sc1.toFixed(4)}, ${sc1.toFixed(4)}, 1)`
           }
         }
 
@@ -1023,13 +1106,13 @@ export function GoldTavernTenReveal({
           const bIn = smooth5(invLerp(T_TILT1_PEAK + 0.02, T_BRIDGE_LOCK, t))
           const bCovered = smooth5(invLerp(T_TABLE_LOCKED + 0.02, T_TABLE_LOCKED + 0.06, t))
           const bOp = clamp01(bIn * (1 - bCovered))
+          tiltBridgeRef.current.style.visibility = bOp > 0.001 ? "visible" : "hidden"
           tiltBridgeRef.current.style.opacity = bOp.toFixed(4)
           if (bOp > 0.001) {
             const bp = invLerp(T_TILT1_PEAK + 0.02, T_TABLE_LOCKED, t)
-            const pitchDown = lerp(-3.5, 0, easeOutCubic(bp))
             const panY = lerp(3.5, 0, easeOutCubic(bp))
             const sc = lerp(1.12, 1.04, easeOutCubic(bp))
-            tiltBridgeRef.current.style.transform = `perspective(1200px) rotateX(${pitchDown.toFixed(2)}deg) translate3d(0, ${panY.toFixed(2)}%, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
+            tiltBridgeRef.current.style.transform = `translate3d(0, ${panY.toFixed(2)}%, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
           }
         }
 
@@ -1042,6 +1125,7 @@ export function GoldTavernTenReveal({
       // ─── Oak Table + Rack-Focus DOF ────────────────────────────────────────
       if (tableLayerRef.current) {
         const tIn = smooth5(invLerp(T_TABLE_IN_START, T_TABLE_LOCKED, t))
+        tableLayerRef.current.style.visibility = tIn > 0.001 ? "visible" : "hidden"
         tableLayerRef.current.style.opacity = tIn.toFixed(4)
         if (tIn > 0.001) {
           const sc =
@@ -1060,7 +1144,8 @@ export function GoldTavernTenReveal({
             t < T_LIFT_START
               ? entryFocusBlur
               : smooth5(invLerp(T_LIFT_START, T_DOMINO_START, t)) * 7.5
-          tableLayerRef.current.style.filter = rackFocus > 0.08 ? `blur(${rackFocus.toFixed(2)}px)` : "none"
+          tableLayerRef.current.style.filter = "none"
+          tableLayerRef.current.style.opacity = (tIn * (1 - Math.min(0.28, (rackFocus / 7.5) * 0.28))).toFixed(3)
           tableLayerRef.current.style.transform = `translate3d(${subtleDrift.toFixed(3)}%, 0, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
         }
       }
@@ -1072,23 +1157,30 @@ export function GoldTavernTenReveal({
         tableDimRef.current.style.opacity = clamp01(baseDim + spreadDim + revealDim).toFixed(4)
       }
 
-      // ─── Shared 3D Snake Board Tilt ────────────────────────────────────────
+      // ─── Shared Snake Board Tilt (flattened preserve-3d for 60fps!) ────────
+      const boardActive = t >= T_DECK_PLACE_START - 0.08
       if (boardTiltRef.current) {
-        const liftP = easeInOutCubic(invLerp(T_LIFT_START, T_LIFT_DONE, t))
-        const rx = lerp(42, 0, liftP)
-        const ty = lerp(7.5, -1.5, liftP)
-        const sc = lerp(0.90, 1.0, liftP)
-        const chargeP =
-          t >= T_GRID_CHARGE && t < T_DOMINO_START
-            ? Math.sin(invLerp(T_GRID_CHARGE, T_DOMINO_START, t) * Math.PI)
-            : 0
-        const finalSc = sc * (1 - chargeP * 0.028)
-        boardTiltRef.current.style.transform = `perspective(1200px) rotateX(${rx.toFixed(2)}deg) translate3d(0, ${ty.toFixed(2)}%, 0) scale3d(${finalSc.toFixed(4)}, ${finalSc.toFixed(4)}, 1)`
+        boardTiltRef.current.style.visibility = boardActive ? "visible" : "hidden"
+        if (boardActive) {
+          const liftP = easeInOutCubic(invLerp(T_LIFT_START, T_LIFT_DONE, t))
+          const rx = lerp(42, 0, liftP)
+          const ty = lerp(7.5, -1.5, liftP)
+          const sc = lerp(0.90, 1.0, liftP)
+          const chargeP =
+            t >= T_GRID_CHARGE && t < T_DOMINO_START
+              ? Math.sin(invLerp(T_GRID_CHARGE, T_DOMINO_START, t) * Math.PI)
+              : 0
+          const finalSc = sc * (1 - chargeP * 0.028)
+          boardTiltRef.current.style.transform =
+            rx > 0.2
+              ? `perspective(1200px) rotateX(${rx.toFixed(2)}deg) translate3d(0, ${ty.toFixed(2)}%, 0) scale3d(${finalSc.toFixed(4)}, ${finalSc.toFixed(4)}, 1)`
+              : `translate3d(0, ${ty.toFixed(2)}%, 0) scale3d(${finalSc.toFixed(4)}, ${finalSc.toFixed(4)}, 1)`
+        }
       }
 
       const deckState = sampleDeckSnakePath(t)
 
-      // ─── Moving 10-Card Stacked Deck (written BEFORE reading screen rect) ──
+      // ─── Moving Stacked Deck (6 layers, visually identical thickness) ───────
       if (deckCarrierRef.current) {
         const deckIn = smooth3(invLerp(T_DECK_PLACE_START, T_DECK_PLACE_START + 0.16, t))
         const deckOut = t >= T_ROW2_END ? 1 - invLerp(T_ROW2_END, T_ROW2_END + 0.10, t) : 1
@@ -1098,79 +1190,89 @@ export function GoldTavernTenReveal({
         for (let step = 0; step < 10; step++) {
           if (t >= CARD_DROP_TIMES[step]) dropped++
         }
-        const remaining = Math.max(0, 10 - dropped)
+        const remaining = Math.max(0, Math.min(6, Math.ceil(((10 - dropped) / 10) * 6)))
 
+        deckCarrierRef.current.style.visibility = vis > 0.001 ? "visible" : "hidden"
         deckCarrierRef.current.style.opacity = clamp01(vis).toFixed(4)
-        deckCarrierRef.current.style.left = `${deckState.xPct.toFixed(2)}%`
-        deckCarrierRef.current.style.top = `${deckState.yPct.toFixed(2)}%`
-        deckCarrierRef.current.style.transform = `translate3d(-50%, -50%, ${(deckState.liftPx + remaining * 1.15).toFixed(1)}px) rotateX(${deckState.pitchX.toFixed(2)}deg) rotateZ(${deckState.rotZ.toFixed(2)}deg)`
+        if (vis > 0.001) {
+          deckCarrierRef.current.style.left = `${deckState.xPct.toFixed(2)}%`
+          deckCarrierRef.current.style.top = `${deckState.yPct.toFixed(2)}%`
+          deckCarrierRef.current.style.transform = `translate3d(-50%, -50%, 0) rotateZ(${deckState.rotZ.toFixed(2)}deg) scale(${(1 + deckState.liftPx * 0.004).toFixed(3)})`
 
-        for (let l = 0; l < 10; l++) {
-          const layerEl = deckLayerRefs.current[l]
-          if (layerEl) layerEl.style.opacity = l < remaining ? "1" : "0"
-        }
+          for (let l = 0; l < 6; l++) {
+            const layerEl = deckLayerRefs.current[l]
+            if (layerEl) layerEl.style.visibility = l < remaining ? "visible" : "hidden"
+          }
 
-        if (deckShadowRef.current) {
-          deckShadowRef.current.style.opacity = (vis * 0.72).toFixed(3)
-          deckShadowRef.current.style.transform = `translate3d(-6px, ${(10 + deckState.liftPx * 0.5).toFixed(1)}px, 0) scale3d(1.04, 1.04, 1)`
+          if (deckShadowRef.current) {
+            deckShadowRef.current.style.opacity = (vis * 0.72).toFixed(3)
+            deckShadowRef.current.style.transform = `translate3d(-6px, ${(10 + deckState.liftPx * 0.5).toFixed(1)}px, 0) scale3d(1.04, 1.04, 1)`
+          }
         }
       }
 
       // =========================================================================
-      // PIXEL-EXACT OVERLAY DEALER ARMS (strictly ABOVE deck & cards, NEVER clips!)
-      // Fingertips locked via live deckCarrierRef screen coords + seamless sleeve!
+      // OVERLAY DEALER ARMS (zero per-frame getBoundingClientRect thrashing!)
+      // Uses cached viewport/board geometry computed once when arms enter.
       // =========================================================================
       if (armsOverlayRef.current && armLeftRef.current && armRightRef.current) {
         const armsIn = smooth3(invLerp(T_TABLE_IN_START + 0.04, T_DECK_PLACE_START + 0.22, t))
         const armsOut = 1 - smooth5(invLerp(T_ROW2_END + 0.02, T_HANDS_RETRACT_DONE, t))
         const armsVis = armsIn * armsOut
-        armsOverlayRef.current.style.opacity = armsVis.toFixed(4)
+        const armsShown = armsVis > 0.002 && t >= T_TABLE_IN_START && t <= T_HANDS_RETRACT_DONE + 0.05
+        armsOverlayRef.current.style.visibility = armsShown ? "visible" : "hidden"
+        armsOverlayRef.current.style.opacity = armsShown ? armsVis.toFixed(4) : "0"
 
-        if (armsVis > 0.002 && t >= T_TABLE_IN_START && t <= T_HANDS_RETRACT_DONE + 0.05) {
-          const deckRect = deckCarrierRef.current?.getBoundingClientRect()
-          const overlayRect = armsOverlayRef.current.getBoundingClientRect()
+        if (armsShown) {
+          const cb = cachedBoundsRef.current
+          if (!cb.ready) {
+            const overlayRect = armsOverlayRef.current.getBoundingClientRect()
+            const boardRect = boardTiltRef.current?.getBoundingClientRect()
+            cb.overlayW = overlayRect.width || window.innerWidth
+            cb.overlayH = overlayRect.height || window.innerHeight
+            cb.boardLeft = boardRect ? boardRect.left - overlayRect.left : cb.overlayW * 0.1
+            cb.boardTop = boardRect ? boardRect.top - overlayRect.top : cb.overlayH * 0.2
+            cb.boardW = boardRect ? boardRect.width : cb.overlayW * 0.8
+            cb.boardH = boardRect ? boardRect.height : cb.overlayH * 0.6
+            cb.armW = armLeftRef.current.offsetWidth || cb.overlayW * 0.25
+            cb.armH = armLeftRef.current.offsetHeight || cb.armW * (430 / 500)
+            cb.ready = true
+          }
 
-          if (deckRect && overlayRect && overlayRect.width > 0 && overlayRect.height > 0) {
-            // Target point: top-left/upper-center edge of the deck so the gloved fingers
-            // visibly rest ON TOP of the cards without blocking the card's face or clipping!
-            const rawTargetX = deckRect.left - overlayRect.left + deckRect.width * 0.44
-            const rawTargetY = deckRect.top - overlayRect.top + deckRect.height * 0.30
+          if (cb.overlayW > 0 && cb.overlayH > 0) {
+            const rawTargetX = cb.boardLeft + cb.boardW * (deckState.xPct / 100)
+            const rawTargetY = cb.boardTop + cb.boardH * (deckState.yPct / 100) - deckState.liftPx * 0.6
 
             const sm = armSmoothRef.current
             if (!sm.initialized) {
-              sm.fx = rawTargetX - overlayRect.width * 0.14
-              sm.fy = -overlayRect.height * 0.05
+              sm.fx = rawTargetX - cb.overlayW * 0.14
+              sm.fy = -cb.overlayH * 0.05
               sm.rot = -12
               sm.initialized = true
             }
 
-            // Compute desired fingertip target depending on phase
             let tx = rawTargetX
             let ty = rawTargetY
             let targetRot = -8 + deckState.velX * 5.5 + (deckState.velY > 0.2 ? 3.5 : 0)
 
             if (t < T_DECK_PLACE_START + 0.06) {
-              tx = rawTargetX - overlayRect.width * 0.06
-              ty = rawTargetY - overlayRect.height * 0.18
+              tx = rawTargetX - cb.overlayW * 0.06
+              ty = rawTargetY - cb.overlayH * 0.18
               targetRot = -16
             } else if (t > T_ROW2_END) {
               const retP = easeInOutCubic(invLerp(T_ROW2_END, T_HANDS_RETRACT_DONE, t))
-              tx = lerp(rawTargetX, overlayRect.width * 0.16, retP)
-              ty = lerp(rawTargetY, -overlayRect.height * 0.12, retP)
+              tx = lerp(rawTargetX, cb.overlayW * 0.16, retP)
+              ty = lerp(rawTargetY, -cb.overlayH * 0.12, retP)
               targetRot = lerp(-10, -24, retP)
             }
 
-            // Exponential damped follow (silky human inertia, zero mechanical snap!)
             const followRate = t < T_ROW2_END ? 1 - Math.exp(-dt * 24) : 1 - Math.exp(-dt * 12)
             sm.fx = lerp(sm.fx, tx, followRate)
             sm.fy = lerp(sm.fy, ty, followRate)
             sm.rot = lerp(sm.rot, targetRot, 1 - Math.exp(-dt * 14))
 
-            // Convert fingertip point (at 82%, 84% of armLeft's box) into top-left CSS px
-            const armW = armLeftRef.current.offsetWidth || overlayRect.width * 0.25
-            const armH = armLeftRef.current.offsetHeight || armW * (430 / 500)
-            const leftPx = sm.fx - armW * 0.80
-            const topPx = sm.fy - armH * 0.84 - deckState.liftPx * 0.35
+            const leftPx = sm.fx - cb.armW * 0.80
+            const topPx = sm.fy - cb.armH * 0.84 - deckState.liftPx * 0.35
 
             armLeftRef.current.style.transform = `translate3d(${leftPx.toFixed(1)}px, ${topPx.toFixed(1)}px, 0) rotateZ(${sm.rot.toFixed(2)}deg)`
             if (armLeftShadowRef.current) {
@@ -1178,11 +1280,10 @@ export function GoldTavernTenReveal({
               armLeftShadowRef.current.style.transform = `translate3d(-10px, ${(16 + deckState.liftPx * 0.8).toFixed(1)}px, 0)`
             }
 
-            // Supporting Left Hand (Screen-RIGHT): graceful poised balance above right edge of table
             const poiseWave = Math.sin(invLerp(T_DECK_PLACE_START, T_ROW2_END, t) * Math.PI)
             const rRetP = t > T_ROW2_END ? easeInOutCubic(invLerp(T_ROW2_END, T_HANDS_RETRACT_DONE, t)) : 0
-            const rBaseX = overlayRect.width * (0.76 + poiseWave * 0.05 + rRetP * 0.14)
-            const rBaseY = overlayRect.height * (-0.08 - poiseWave * 0.02 - rRetP * 0.14)
+            const rBaseX = cb.overlayW * (0.76 + poiseWave * 0.05 + rRetP * 0.14)
+            const rBaseY = cb.overlayH * (-0.08 - poiseWave * 0.02 - rRetP * 0.14)
             const rRot = 8 + poiseWave * 7 + rRetP * 14
             armRightRef.current.style.transform = `translate3d(${rBaseX.toFixed(1)}px, ${rBaseY.toFixed(1)}px, 0) rotateZ(${rRot.toFixed(2)}deg)`
             if (armRightShadowRef.current) {
@@ -1215,9 +1316,11 @@ export function GoldTavernTenReveal({
       if (spreadTrailTopRef.current) {
         if (t < T_ROW1_START || t > T_ROW1_END + 0.5) {
           spreadTrailTopRef.current.style.opacity = "0"
+          spreadTrailTopRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(T_ROW1_START, T_ROW1_END, t)
           const fadeOut = t > T_ROW1_END ? 1 - smooth3(invLerp(T_ROW1_END, T_ROW1_END + 0.5, t)) : 1
+          spreadTrailTopRef.current.style.visibility = "visible"
           spreadTrailTopRef.current.style.opacity = (fadeOut * 0.78).toFixed(3)
           spreadTrailTopRef.current.style.transform = `scaleX(${Math.max(0.02, p * 0.68 + smooth3(p) * 0.32).toFixed(4)})`
         }
@@ -1225,9 +1328,11 @@ export function GoldTavernTenReveal({
       if (spreadTrailDropRef.current) {
         if (t < T_DROP_START || t > T_DROP_END + 0.42) {
           spreadTrailDropRef.current.style.opacity = "0"
+          spreadTrailDropRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(T_DROP_START, T_DROP_END, t)
           const fadeOut = t > T_DROP_END ? 1 - smooth3(invLerp(T_DROP_END, T_DROP_END + 0.42, t)) : 1
+          spreadTrailDropRef.current.style.visibility = "visible"
           spreadTrailDropRef.current.style.opacity = (fadeOut * 0.74).toFixed(3)
           spreadTrailDropRef.current.style.transform = `scaleY(${Math.max(0.02, smooth3(p)).toFixed(4)})`
         }
@@ -1235,9 +1340,11 @@ export function GoldTavernTenReveal({
       if (spreadTrailBotRef.current) {
         if (t < T_ROW2_START || t > T_ROW2_END + 0.5) {
           spreadTrailBotRef.current.style.opacity = "0"
+          spreadTrailBotRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(T_ROW2_START, T_ROW2_END, t)
           const fadeOut = t > T_ROW2_END ? 1 - smooth3(invLerp(T_ROW2_END, T_ROW2_END + 0.5, t)) : 1
+          spreadTrailBotRef.current.style.visibility = "visible"
           spreadTrailBotRef.current.style.opacity = (fadeOut * 0.78).toFixed(3)
           spreadTrailBotRef.current.style.transform = `scaleX(${Math.max(0.02, p * 0.68 + smooth3(p) * 0.32).toFixed(4)})`
         }
@@ -1247,10 +1354,12 @@ export function GoldTavernTenReveal({
       if (swirlWrapRef.current && swirlImgRef.current) {
         if (t < T_LIFT_START + 0.1 || t > T_DOMINO_START + 0.8) {
           swirlWrapRef.current.style.opacity = "0"
+          swirlWrapRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(T_LIFT_START + 0.1, T_DOMINO_START + 0.8, t)
           const swOp = Math.sin(p * Math.PI) * 0.56
           const swSc = lerp(0.72, 1.52, easeOutExpo(p))
+          swirlWrapRef.current.style.visibility = "visible"
           swirlWrapRef.current.style.opacity = clamp01(swOp).toFixed(3)
           swirlWrapRef.current.style.transform = `scale3d(${swSc.toFixed(4)}, ${swSc.toFixed(4)}, 1)`
           swirlImgRef.current.style.transform = `rotate(${(p * 240).toFixed(1)}deg)`
@@ -1261,8 +1370,10 @@ export function GoldTavernTenReveal({
       if (rarityHaloRef.current) {
         const warmLift = t >= T_LIFT_START ? smooth3(invLerp(T_LIFT_START, T_DOMINO_START, t)) * 0.34 : 0
         const dominoGlow = t >= T_DOMINO_START ? smooth5(invLerp(T_DOMINO_START, T_SETTLED, t)) * (hasHighRarity ? 0.46 : 0.28) : 0
+        const hOp = clamp01(warmLift + dominoGlow)
         const hSc = 0.72 + smooth3(invLerp(T_LIFT_START, T_SETTLED, t)) * 0.34
-        rarityHaloRef.current.style.opacity = clamp01(warmLift + dominoGlow).toFixed(4)
+        rarityHaloRef.current.style.visibility = hOp > 0.001 ? "visible" : "hidden"
+        rarityHaloRef.current.style.opacity = hOp.toFixed(4)
         rarityHaloRef.current.style.transform = `scale3d(${hSc.toFixed(4)}, ${hSc.toFixed(4)}, 1)`
       }
 
@@ -1272,8 +1383,10 @@ export function GoldTavernTenReveal({
         const dur = 0.74
         if (t < st || t > st + dur) {
           flipStreakTopRef.current.style.opacity = "0"
+          flipStreakTopRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(st, st + dur, t)
+          flipStreakTopRef.current.style.visibility = "visible"
           flipStreakTopRef.current.style.opacity = (Math.sin(p * Math.PI) * 0.94).toFixed(3)
           const xPct = lerp(-46, 46, smooth3(p))
           flipStreakTopRef.current.style.transform = `translate3d(${xPct.toFixed(2)}%, 0, 0) scaleX(${(0.85 + Math.sin(p * Math.PI) * 0.45).toFixed(3)})`
@@ -1284,8 +1397,10 @@ export function GoldTavernTenReveal({
         const dur = 0.28
         if (t < st || t > st + dur) {
           flipStreakDropRef.current.style.opacity = "0"
+          flipStreakDropRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(st, st + dur, t)
+          flipStreakDropRef.current.style.visibility = "visible"
           flipStreakDropRef.current.style.opacity = (Math.sin(p * Math.PI) * 0.96).toFixed(3)
           flipStreakDropRef.current.style.transform = `translate3d(0, ${lerp(-20, 20, smooth3(p)).toFixed(1)}%, 0) scaleY(${(0.6 + Math.sin(p * Math.PI) * 0.7).toFixed(3)})`
         }
@@ -1295,8 +1410,10 @@ export function GoldTavernTenReveal({
         const dur = 0.74
         if (t < st || t > st + dur) {
           flipStreakBotRef.current.style.opacity = "0"
+          flipStreakBotRef.current.style.visibility = "hidden"
         } else {
           const p = invLerp(st, st + dur, t)
+          flipStreakBotRef.current.style.visibility = "visible"
           flipStreakBotRef.current.style.opacity = (Math.sin(p * Math.PI) * 0.94).toFixed(3)
           const xPct = lerp(46, -46, smooth3(p))
           flipStreakBotRef.current.style.transform = `translate3d(${xPct.toFixed(2)}%, 0, 0) scaleX(${(0.85 + Math.sin(p * Math.PI) * 0.45).toFixed(3)})`
@@ -1308,8 +1425,10 @@ export function GoldTavernTenReveal({
       if (impactShockRef.current) {
         if (t < climaxStart || t > T_SETTLED) {
           impactShockRef.current.style.opacity = "0"
+          impactShockRef.current.style.visibility = "hidden"
         } else {
           const sp = invLerp(climaxStart, T_SETTLED, t)
+          impactShockRef.current.style.visibility = "visible"
           impactShockRef.current.style.opacity = ((1 - smooth3(sp)) * 0.88).toFixed(3)
           impactShockRef.current.style.transform = `scale3d(${lerp(0.28, 1.62, easeOutExpo(sp)).toFixed(4)}, ${lerp(0.28, 1.62, easeOutExpo(sp)).toFixed(4)}, 1)`
         }
@@ -1317,10 +1436,12 @@ export function GoldTavernTenReveal({
       if (climaxBurstRef.current) {
         if (t < climaxStart || t > T_SETTLED) {
           climaxBurstRef.current.style.opacity = "0"
+          climaxBurstRef.current.style.visibility = "hidden"
         } else {
           const bp = invLerp(climaxStart, T_SETTLED, t)
           const bOp = bp < 0.18 ? bp / 0.18 : 1 - smooth5((bp - 0.18) / 0.82)
           const bSc = lerp(0.32, 1.68, easeOutExpo(bp))
+          climaxBurstRef.current.style.visibility = "visible"
           climaxBurstRef.current.style.opacity = clamp01(bOp * 0.84).toFixed(3)
           climaxBurstRef.current.style.transform = `scale3d(${bSc.toFixed(4)}, ${bSc.toFixed(4)}, 1) rotate(${lerp(-8, 12, bp).toFixed(2)}deg)`
         }
@@ -1348,14 +1469,13 @@ export function GoldTavernTenReveal({
         const restY = CARD_REST_OFFSET_Y[snakeStep]
 
         if (t < dropT) {
+          motionEl.style.visibility = "hidden"
           motionEl.style.opacity = "0"
-          motionEl.style.transform = "translate3d(0, 0, 0) scale3d(0.96, 0.96, 1)"
-          flipEl.style.transform = "rotateY(0deg)"
-          if (edgeEl) edgeEl.style.opacity = "0"
-          if (flashEl) flashEl.style.opacity = "0"
-          if (burstEl) burstEl.style.opacity = "0"
+          if (flashEl) flashEl.style.visibility = "hidden"
+          if (burstEl) burstEl.style.visibility = "hidden"
           if (shadowEl) shadowEl.style.opacity = "0"
         } else if (t < dropT + 0.30) {
+          motionEl.style.visibility = "visible"
           if (!dealTickMaskRef.current[snakeStep]) {
             dealTickMaskRef.current[snakeStep] = true
             if (snakeStep % 2 === 0 || snakeStep === 9) {
@@ -1377,24 +1497,30 @@ export function GoldTavernTenReveal({
           const rz = lerp(snakeStep <= 4 ? -5.0 : 5.0, restDeg, slideE)
 
           motionEl.style.opacity = clamp01(dp / 0.14).toFixed(3)
-          motionEl.style.transform = `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}px, ${((1 - slideE) * 3.5).toFixed(2)}px) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1) rotateZ(${rz.toFixed(2)}deg)`
+          motionEl.style.transform = `translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1) rotateZ(${rz.toFixed(2)}deg)`
           flipEl.style.transform = "rotateY(0deg) rotateX(0deg)"
           if (shadowEl) shadowEl.style.opacity = (0.58 * slideE).toFixed(3)
           if (edgeEl) edgeEl.style.opacity = "0"
-          if (flashEl) flashEl.style.opacity = "0"
-          if (burstEl) burstEl.style.opacity = "0"
+          if (flashEl) {
+            flashEl.style.opacity = "0"
+            flashEl.style.visibility = "hidden"
+          }
+          if (burstEl) {
+            burstEl.style.opacity = "0"
+            burstEl.style.visibility = "hidden"
+          }
         } else if (t < T_GRID_CHARGE) {
-          // Organic resting jitter on oak table smoothly aligns into neat grid during lift!
           const straightP = easeInOutCubic(invLerp(T_LIFT_START, T_LIFT_DONE, t))
           const curDeg = lerp(restDeg, 0, straightP)
           const curY = lerp(restY, 0, straightP)
+          motionEl.style.visibility = "visible"
           motionEl.style.opacity = "1"
           motionEl.style.transform = `translate3d(0, ${curY.toFixed(2)}px, 0) scale3d(1, 1, 1) rotateZ(${curDeg.toFixed(2)}deg)`
           flipEl.style.transform = "rotateY(0deg) rotateX(0deg)"
           if (shadowEl) shadowEl.style.opacity = (0.58 * (1 - straightP)).toFixed(3)
           if (edgeEl) edgeEl.style.opacity = "0"
-          if (flashEl) flashEl.style.opacity = "0"
-          if (burstEl) burstEl.style.opacity = "0"
+          if (flashEl) flashEl.style.visibility = "hidden"
+          if (burstEl) burstEl.style.visibility = "hidden"
         } else if (t < flipStart) {
           const cp = invLerp(T_GRID_CHARGE, flipStart, t)
           const coil = smooth3(cp)
@@ -1403,6 +1529,7 @@ export function GoldTavernTenReveal({
           const coilPitch = lerp(0, 10, coil)
           const coilZ = lerp(0, -4.5, coil)
 
+          motionEl.style.visibility = "visible"
           motionEl.style.opacity = "1"
           motionEl.style.transform = `translate3d(0, 0, ${(-18 * coil).toFixed(1)}px) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1) rotateZ(${coilZ.toFixed(2)}deg)`
           flipEl.style.transform = `rotateY(${coilYaw.toFixed(2)}deg) rotateX(${coilPitch.toFixed(2)}deg)`
@@ -1412,9 +1539,13 @@ export function GoldTavernTenReveal({
             edgeEl.style.opacity = Math.pow(Math.abs(Math.sin(rad)), 3.0).toFixed(3)
             edgeEl.style.transform = "translate3d(-50%, 0, 0) rotateY(90deg)"
           }
-          if (flashEl) flashEl.style.opacity = (coil * 0.22).toFixed(3)
-          if (burstEl) burstEl.style.opacity = "0"
+          if (flashEl) {
+            flashEl.style.visibility = coil > 0.02 ? "visible" : "hidden"
+            flashEl.style.opacity = (coil * 0.22).toFixed(3)
+          }
+          if (burstEl) burstEl.style.visibility = "hidden"
         } else if (t < flipEnd) {
+          motionEl.style.visibility = "visible"
           if (t >= midFlipT && !dominoMidTriggeredRef.current[i]) {
             dominoMidTriggeredRef.current[i] = true
             setFlippedSlots((prev) => {
@@ -1481,16 +1612,19 @@ export function GoldTavernTenReveal({
               t >= midFlipT - 0.03
                 ? Math.exp(-Math.max(0, t - (midFlipT - 0.03)) * 10.5) * (isDramatic ? 0.96 : 0.72)
                 : Math.pow(Math.max(0, Math.sin(rad)), 4) * 0.42
+            flashEl.style.visibility = flashPeak > 0.01 ? "visible" : "hidden"
             flashEl.style.opacity = clamp01(flashPeak).toFixed(3)
           }
 
           if (burstEl) {
             if (t < midFlipT - 0.02) {
               burstEl.style.opacity = "0"
+              burstEl.style.visibility = "hidden"
             } else {
               const bp = invLerp(midFlipT - 0.02, flipEnd + 0.18, t)
               const bOp = bp < 0.18 ? bp / 0.18 : 1 - smooth5((bp - 0.18) / 0.82)
               const bSc = lerp(0.32, isHigh ? 2.15 : isDramatic ? 1.85 : 1.48, easeOutExpo(bp))
+              burstEl.style.visibility = bOp > 0.01 ? "visible" : "hidden"
               burstEl.style.opacity = clamp01(bOp).toFixed(3)
               burstEl.style.transform = `scale3d(${bSc.toFixed(4)}, ${bSc.toFixed(4)}, 1) rotate(${(bp * 26).toFixed(1)}deg)`
             }
@@ -1498,21 +1632,27 @@ export function GoldTavernTenReveal({
         } else {
           const sinceLand = t - flipEnd
           const floatY = Math.sin(sinceLand * 2.1 + i * 0.5) * 2.5
+          motionEl.style.visibility = "visible"
           motionEl.style.opacity = "1"
           motionEl.style.transform = `translate3d(0, ${floatY.toFixed(2)}px, 0) scale3d(1, 1, 1) rotateZ(0deg)`
           flipEl.style.transform = "rotateY(180deg) rotateX(0deg) scale3d(1, 1, 1)"
           if (edgeEl) edgeEl.style.opacity = "0"
-          if (flashEl) flashEl.style.opacity = "0"
+          if (flashEl) {
+            flashEl.style.opacity = "0"
+            flashEl.style.visibility = "hidden"
+          }
           if (shadowEl) shadowEl.style.opacity = "0"
           if (burstEl) {
             const bp = invLerp(midFlipT - 0.02, flipEnd + 0.18, t)
             if (bp < 1) {
               const bOp = 1 - smooth5((bp - 0.18) / 0.82)
               const bSc = lerp(0.32, isHigh ? 2.15 : isDramatic ? 1.85 : 1.48, easeOutExpo(bp))
+              burstEl.style.visibility = bOp > 0.01 ? "visible" : "hidden"
               burstEl.style.opacity = clamp01(bOp).toFixed(3)
               burstEl.style.transform = `scale3d(${bSc.toFixed(4)}, ${bSc.toFixed(4)}, 1) rotate(${(bp * 26).toFixed(1)}deg)`
             } else {
               burstEl.style.opacity = "0"
+              burstEl.style.visibility = "hidden"
             }
           }
         }
@@ -1536,8 +1676,8 @@ export function GoldTavernTenReveal({
 
     void decodeImageSrcs([
       ...WALK_FRAME_SRCS,
-      walkTilt1Img.src,
-      tiltBridgeImg.src,
+      walkTilt1Img,
+      tiltBridgeImg,
       ...INTERACTIVE_TEN_SRCS,
     ]).then(() => {
       if (cancelled) return
@@ -1612,20 +1752,20 @@ export function GoldTavernTenReveal({
       }}
       className="cath-fullscreen-root"
     >
-      {/* Portrait outer ambient fill */}
+      {/* Portrait outer ambient fill (hidden on landscape where 16:9 stage fills viewport) */}
       {!sceneErr && (
-        <img
-          src={tableEmptyImg.src}
+        <img decoding="async"
+          src={tableEmptyImg}
           alt=""
           aria-hidden
           draggable={false}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-30 blur-2xl scale-110 pointer-events-none"
+          className="hidden portrait:block absolute inset-0 w-full h-full object-cover object-center opacity-28 scale-105 pointer-events-none"
         />
       )}
 
       {/* Stage Micro-Thump Shake Container */}
-      <div ref={stageShakeRef} className="absolute inset-0 will-change-transform">
+      <div ref={stageShakeRef} className="absolute inset-0">
         {/* True 16:9 Stage Coordinate Box */}
         <div ref={stageFrameRef} className="tavern-stage-frame">
           <div
@@ -1633,14 +1773,15 @@ export function GoldTavernTenReveal({
             className="absolute inset-0 bg-[radial-gradient(circle_at_60%_30%,#382718_0%,#151b1e_58%,#080b0e_100%)]"
           />
 
-          {/* LAYER 1: 60FPS VIDEO WALK-IN + HEAD-TILT (wrapped in handheld POV bob/shake container) */}
+          {/* LAYER 1: WALK-IN + HEAD-TILT (wrapped in handheld POV bob/shake container) */}
           <div
             ref={walkPovWrapRef}
-            className="absolute inset-0 will-change-transform pointer-events-none"
+            className="absolute inset-0 pointer-events-none"
             style={{
               opacity: skipped ? 0 : 1,
+              visibility: skipped ? "hidden" : "visible",
               transformOrigin: "50% 56%",
-              transform: "scale3d(1.065, 1.065, 1)",
+              transform: "none",
             }}
           >
             {!sceneErr && !skipped && !videoFallback && (
@@ -1653,23 +1794,23 @@ export function GoldTavernTenReveal({
                 onError={() => {
                   videoFallbackRef.current = true
                   setVideoFallback(true)
-                  void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img.src, tiltBridgeImg.src])
+                  void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img, tiltBridgeImg])
                 }}
                 className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
                 style={{ opacity: 1 }}
               />
             )}
 
-            {/* Fallback still-image corridor & tilt */}
+            {/* Still-image corridor & tilt */}
             {!sceneErr && !skipped && videoFallback && (
               <>
                 <div
                   ref={walkCorridorRef}
-                  className="absolute inset-0 will-change-transform pointer-events-none"
+                  className="absolute inset-0 pointer-events-none"
                   style={{ opacity: 1, transformOrigin: "50% 60%" }}
                 >
                   {WALK_FRAME_SRCS.map((src, idx) => (
-                    <img
+                    <img decoding="async"
                       key={src}
                       ref={(el) => {
                         walkFrameRefs.current[idx] = el
@@ -1680,31 +1821,34 @@ export function GoldTavernTenReveal({
                       draggable={false}
                       referrerPolicy="no-referrer"
                       onError={idx === 0 ? () => setSceneErr(true) : undefined}
-                      className="absolute inset-0 w-full h-full object-cover object-center will-change-transform"
-                      style={{ opacity: idx === 0 ? 1 : 0, transformOrigin: "50% 54%" }}
+                      className="absolute inset-0 w-full h-full object-cover object-center"
+                      style={{
+                        opacity: idx === 0 ? 1 : 0,
+                        visibility: idx === 0 ? "visible" : "hidden",
+                        transformOrigin: "50% 54%",
+                      }}
                     />
                   ))}
                   <div
                     ref={skylightShaftsRef}
                     aria-hidden
-                    className="absolute left-[-6%] top-[-10%] w-[56%] h-[82%] pointer-events-none blur-xl"
+                    className="absolute left-[-6%] top-[-10%] w-[56%] h-[82%] pointer-events-none"
                     style={{
-                      opacity: 0.36,
-                      mixBlendMode: "screen",
+                      opacity: 0.32,
                       transform: "rotate(-32deg)",
                       background:
-                        "linear-gradient(180deg, rgba(162,226,236,0.30) 0%, rgba(112,188,202,0.12) 55%, transparent 92%)",
+                        "linear-gradient(180deg, rgba(162,226,236,0.28) 0%, rgba(112,188,202,0.10) 50%, transparent 88%)",
                     }}
                   />
                 </div>
 
                 <div
                   ref={tiltFrame1Ref}
-                  className="absolute inset-0 will-change-transform pointer-events-none"
-                  style={{ opacity: 0, transformOrigin: "50% 50%" }}
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ opacity: 0, visibility: "hidden", transformOrigin: "50% 50%" }}
                 >
-                  <img
-                    src={walkTilt1Img.src}
+                  <img decoding="async"
+                    src={walkTilt1Img}
                     alt=""
                     aria-hidden
                     draggable={false}
@@ -1715,11 +1859,11 @@ export function GoldTavernTenReveal({
 
                 <div
                   ref={tiltBridgeRef}
-                  className="absolute inset-0 will-change-transform pointer-events-none"
-                  style={{ opacity: 0, transformOrigin: "50% 50%" }}
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ opacity: 0, visibility: "hidden", transformOrigin: "50% 50%" }}
                 >
-                  <img
-                    src={tiltBridgeImg.src}
+                  <img decoding="async"
+                    src={tiltBridgeImg}
                     alt=""
                     aria-hidden
                     draggable={false}
@@ -1740,8 +1884,7 @@ export function GoldTavernTenReveal({
               aria-hidden
               className="absolute inset-0 pointer-events-none"
               style={{
-                opacity: 0.5,
-                mixBlendMode: "screen",
+                opacity: 0.42,
                 background:
                   "radial-gradient(circle at 72% 18%, rgba(255,192,98,0.22) 0%, rgba(220,128,36,0.08) 38%, transparent 66%), radial-gradient(circle at 14% 26%, rgba(124,202,218,0.12) 0%, transparent 48%)",
               }}
@@ -1767,10 +1910,14 @@ export function GoldTavernTenReveal({
             <div
               ref={tableLayerRef}
               className="absolute inset-0 will-change-transform pointer-events-none"
-              style={{ opacity: skipped ? 1 : 0, transformOrigin: "50% 50%" }}
+              style={{
+                opacity: skipped ? 1 : 0,
+                visibility: skipped ? "visible" : "hidden",
+                transformOrigin: "50% 50%",
+              }}
             >
-              <img
-                src={tableEmptyImg.src}
+              <img decoding="async"
+                src={tableEmptyImg}
                 alt="Mặt bàn gỗ quán rượu"
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1782,9 +1929,8 @@ export function GoldTavernTenReveal({
                 aria-hidden
                 className="cath-anim absolute right-[10%] top-[-6%] w-[46%] h-[58%] rounded-full pointer-events-none"
                 style={{
-                  mixBlendMode: "screen",
                   background:
-                    "radial-gradient(circle, rgba(255,198,108,0.28) 0%, rgba(226,138,38,0.10) 48%, transparent 74%)",
+                    "radial-gradient(circle, rgba(255,198,108,0.22) 0%, rgba(226,138,38,0.08) 48%, transparent 74%)",
                   animation: skipped ? undefined : "kf-tavern-lantern 2.6s ease-in-out infinite",
                 }}
               />
@@ -1792,10 +1938,10 @@ export function GoldTavernTenReveal({
               {/* Drifting Cool Teal Bar Smoke */}
               <div
                 aria-hidden
-                className="cath-anim absolute left-[-4%] top-[2%] w-[42%] h-[36%] rounded-full pointer-events-none blur-2xl"
+                className="cath-anim absolute left-[-4%] top-[2%] w-[42%] h-[36%] rounded-full pointer-events-none"
                 style={{
                   background:
-                    "radial-gradient(ellipse at center, rgba(122,188,196,0.20) 0%, rgba(76,128,138,0.08) 52%, transparent 78%)",
+                    "radial-gradient(ellipse at center, rgba(122,188,196,0.20) 0%, rgba(76,128,138,0.08) 48%, transparent 72%)",
                   animation: skipped ? undefined : "kf-tavern-smoke 8s ease-in-out infinite",
                 }}
               />
@@ -1822,7 +1968,7 @@ export function GoldTavernTenReveal({
             aria-hidden
             className="absolute inset-0 pointer-events-none"
             style={{
-              opacity: skipped ? 0.76 : 0,
+              opacity: skipped ? 0.82 : 0,
               background: radianceBurst
                 ? `radial-gradient(circle at 50% 50%, ${bestHex}16 0%, rgba(10,13,17,0.64) 52%, rgba(5,7,10,0.92) 100%)`
                 : "radial-gradient(circle at 60% 35%, rgba(255,196,108,0.06) 0%, rgba(10,14,18,0.42) 58%, rgba(5,7,10,0.82) 100%)",
@@ -1865,11 +2011,12 @@ export function GoldTavernTenReveal({
           <div
             ref={rarityHaloRef}
             aria-hidden
-            className="absolute rounded-full will-change-transform"
+            className="absolute rounded-full"
             style={{
               width: "clamp(380px, 76vmin, 820px)",
               height: "clamp(380px, 76vmin, 820px)",
               opacity: skipped ? (hasHighRarity ? 0.78 : 0.52) : 0,
+              visibility: skipped ? "visible" : "hidden",
               background: radianceBurst
                 ? `radial-gradient(circle, rgba(255,244,218,0.46) 0%, ${bestHex}46 32%, ${bestHex}16 58%, transparent 76%)`
                 : "radial-gradient(circle, rgba(242,202,136,0.32) 0%, rgba(154,116,58,0.12) 48%, transparent 74%)",
@@ -1881,22 +2028,22 @@ export function GoldTavernTenReveal({
             <div
               ref={swirlWrapRef}
               aria-hidden
-              className="cath-radial-mask-wide absolute flex items-center justify-center pointer-events-none will-change-transform"
+              className="cath-radial-mask-wide absolute flex items-center justify-center pointer-events-none"
               style={{
                 width: "clamp(360px, 68vmin, 720px)",
                 height: "clamp(360px, 68vmin, 720px)",
                 mixBlendMode: "screen",
                 opacity: 0,
-                filter: "sepia(0.65) saturate(1.5) hue-rotate(-14deg)",
+                visibility: "hidden",
               }}
             >
-              <img
+              <img decoding="async"
                 ref={swirlImgRef}
-                src={energySwirlImg.src}
+                src={energySwirlImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-contain will-change-transform"
+                className="w-full h-full object-contain"
               />
             </div>
           )}
@@ -1906,14 +2053,14 @@ export function GoldTavernTenReveal({
             <div
               ref={impactShockRef}
               aria-hidden
-              className="absolute rounded-full pointer-events-none z-15 will-change-transform"
+              className="absolute rounded-full pointer-events-none z-15"
               style={{
                 width: "clamp(240px, 44vmin, 440px)",
                 height: "clamp(240px, 44vmin, 440px)",
                 border: `1.5px solid ${hasHighRarity ? bestHex : "#fde68a"}`,
                 boxShadow: `0 0 26px ${bestHex}aa, inset 0 0 18px rgba(251, 191, 36, 0.45)`,
-                mixBlendMode: "screen",
                 opacity: 0,
+                visibility: "hidden",
               }}
             />
           )}
@@ -1923,17 +2070,17 @@ export function GoldTavernTenReveal({
             <div
               ref={climaxBurstRef}
               aria-hidden
-              className="cath-radial-mask-wide absolute flex items-center justify-center pointer-events-none z-30 will-change-transform"
+              className="cath-radial-mask-wide absolute flex items-center justify-center pointer-events-none z-30"
               style={{
                 width: "clamp(420px, 84vmin, 880px)",
                 height: "clamp(420px, 84vmin, 880px)",
                 mixBlendMode: "screen",
                 opacity: 0,
-                filter: "sepia(0.55) saturate(1.45) hue-rotate(-12deg)",
+                visibility: "hidden",
               }}
             >
-              <img
-                src={crystalBurstImg.src}
+              <img decoding="async"
+                src={crystalBurstImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1942,15 +2089,15 @@ export function GoldTavernTenReveal({
             </div>
           )}
 
-          {/* Shared 3D Tilted Board */}
+          {/* Shared Snake Board Tilt (flattened transform-style to avoid nested preserve-3d cost) */}
           <div
             ref={boardTiltRef}
-            className="relative z-20 px-2 sm:px-4 will-change-transform"
+            className="relative z-20 px-2 sm:px-4"
             style={{
+              visibility: skipped ? "visible" : "hidden",
               transform: skipped
-                ? "perspective(1200px) rotateX(0deg) translate3d(0, -1.5%, 0) scale3d(1, 1, 1)"
+                ? "translate3d(0, -1.5%, 0) scale3d(1, 1, 1)"
                 : "perspective(1200px) rotateX(42deg) translate3d(0, 7.5%, 0) scale3d(0.90, 0.90, 1)",
-              transformStyle: "preserve-3d",
             }}
           >
             {/* Golden Wood-Friction Spread Ribbons */}
@@ -1959,11 +2106,11 @@ export function GoldTavernTenReveal({
                 <div
                   ref={spreadTrailTopRef}
                   aria-hidden
-                  className="pointer-events-none absolute left-[8%] right-[8%] top-[24%] -translate-y-1/2 h-[3px] rounded-full z-10 will-change-transform"
+                  className="pointer-events-none absolute left-[8%] right-[8%] top-[24%] -translate-y-1/2 h-[3px] rounded-full z-10"
                   style={{
                     opacity: 0,
+                    visibility: "hidden",
                     transformOrigin: "0% 50%",
-                    mixBlendMode: "screen",
                     background:
                       "linear-gradient(90deg, rgba(226,184,108,0.12) 0%, rgba(251,191,36,0.78) 65%, #fff9e6 100%)",
                     boxShadow: "0 0 18px 4px rgba(251,191,36,0.45)",
@@ -1972,11 +2119,11 @@ export function GoldTavernTenReveal({
                 <div
                   ref={spreadTrailDropRef}
                   aria-hidden
-                  className="pointer-events-none absolute right-[9%] top-[24%] bottom-[24%] w-[3px] rounded-full z-10 will-change-transform"
+                  className="pointer-events-none absolute right-[9%] top-[24%] bottom-[24%] w-[3px] rounded-full z-10"
                   style={{
                     opacity: 0,
+                    visibility: "hidden",
                     transformOrigin: "50% 0%",
-                    mixBlendMode: "screen",
                     background:
                       "linear-gradient(180deg, rgba(251,191,36,0.22) 0%, rgba(251,191,36,0.82) 70%, #fff9e6 100%)",
                     boxShadow: "0 0 18px 4px rgba(251,191,36,0.45)",
@@ -1985,11 +2132,11 @@ export function GoldTavernTenReveal({
                 <div
                   ref={spreadTrailBotRef}
                   aria-hidden
-                  className="pointer-events-none absolute left-[8%] right-[8%] top-[76%] -translate-y-1/2 h-[3px] rounded-full z-10 will-change-transform"
+                  className="pointer-events-none absolute left-[8%] right-[8%] top-[76%] -translate-y-1/2 h-[3px] rounded-full z-10"
                   style={{
                     opacity: 0,
+                    visibility: "hidden",
                     transformOrigin: "100% 50%",
-                    mixBlendMode: "screen",
                     background:
                       "linear-gradient(270deg, rgba(226,184,108,0.12) 0%, rgba(251,191,36,0.78) 65%, #fff9e6 100%)",
                     boxShadow: "0 0 18px 4px rgba(251,191,36,0.45)",
@@ -2010,7 +2157,7 @@ export function GoldTavernTenReveal({
                     ref={(el) => {
                       dustSkidRefs.current[idx] = el
                     }}
-                    className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[5px] will-change-transform"
+                    className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full"
                     style={{
                       width: `${spec.size * 3.0}px`,
                       height: `${spec.size * 1.3}px`,
@@ -2029,10 +2176,10 @@ export function GoldTavernTenReveal({
                 <div
                   ref={flipStreakTopRef}
                   aria-hidden
-                  className="pointer-events-none absolute left-0 right-0 top-[24%] -translate-y-1/2 h-[3px] z-35 will-change-transform rounded-full"
+                  className="pointer-events-none absolute left-0 right-0 top-[24%] -translate-y-1/2 h-[3px] z-35 rounded-full"
                   style={{
                     opacity: 0,
-                    mixBlendMode: "screen",
+                    visibility: "hidden",
                     background:
                       "linear-gradient(90deg, transparent 0%, rgba(251,191,36,0.45) 20%, #fffbeb 50%, rgba(242,197,103,0.75) 80%, transparent 100%)",
                     boxShadow: "0 0 24px 6px rgba(251,191,36,0.55), 0 0 38px rgba(255,244,210,0.5)",
@@ -2041,10 +2188,10 @@ export function GoldTavernTenReveal({
                 <div
                   ref={flipStreakDropRef}
                   aria-hidden
-                  className="pointer-events-none absolute right-[9%] top-[24%] bottom-[24%] w-[4px] z-35 will-change-transform rounded-full"
+                  className="pointer-events-none absolute right-[9%] top-[24%] bottom-[24%] w-[4px] z-35 rounded-full"
                   style={{
                     opacity: 0,
-                    mixBlendMode: "screen",
+                    visibility: "hidden",
                     background:
                       "linear-gradient(180deg, transparent 0%, rgba(251,191,36,0.65) 30%, #fffbeb 55%, rgba(251,191,36,0.65) 80%, transparent 100%)",
                     boxShadow: `0 0 24px 6px ${bestHex}88`,
@@ -2053,10 +2200,10 @@ export function GoldTavernTenReveal({
                 <div
                   ref={flipStreakBotRef}
                   aria-hidden
-                  className="pointer-events-none absolute left-0 right-0 top-[76%] -translate-y-1/2 h-[3px] z-35 will-change-transform rounded-full"
+                  className="pointer-events-none absolute left-0 right-0 top-[76%] -translate-y-1/2 h-[3px] z-35 rounded-full"
                   style={{
                     opacity: 0,
-                    mixBlendMode: "screen",
+                    visibility: "hidden",
                     background: `linear-gradient(270deg, transparent 0%, ${bestHex}88 20%, #fffbeb 50%, rgba(251,191,36,0.75) 80%, transparent 100%)`,
                     boxShadow: `0 0 24px 6px ${bestHex}77, 0 0 38px rgba(255,250,230,0.48)`,
                   }}
@@ -2064,17 +2211,17 @@ export function GoldTavernTenReveal({
               </>
             )}
 
-            {/* Traveling Physical 10-Card Stacked Deck Carrier */}
+            {/* Traveling Physical Stacked Deck Carrier (6 crisp offset layers) */}
             {!skipped && (
               <div
                 ref={deckCarrierRef}
                 aria-hidden
-                className="pointer-events-none absolute tavern10-card-size z-30 will-change-transform"
+                className="pointer-events-none absolute tavern10-card-size z-30"
                 style={{
                   left: "10%",
                   top: "24%",
                   opacity: 0,
-                  transformStyle: "preserve-3d",
+                  visibility: "hidden",
                 }}
               >
                 <div
@@ -2082,11 +2229,11 @@ export function GoldTavernTenReveal({
                   className="tavern-oct-glass absolute inset-0 pointer-events-none"
                   style={{
                     opacity: 0,
-                    background: "rgba(4, 5, 8, 0.86)",
-                    filter: "blur(8px)",
+                    background: "radial-gradient(ellipse at center, rgba(4,5,8,0.82) 30%, rgba(4,5,8,0.38) 65%, transparent 100%)",
+                    boxShadow: "0 14px 28px rgba(0,0,0,0.65)",
                   }}
                 />
-                {Array.from({ length: 10 }, (_, layerIdx) => (
+                {Array.from({ length: 6 }, (_, layerIdx) => (
                   <div
                     key={layerIdx}
                     ref={(el) => {
@@ -2094,13 +2241,13 @@ export function GoldTavernTenReveal({
                     }}
                     className="absolute inset-0"
                     style={{
-                      transform: `translate3d(${(layerIdx * -0.9).toFixed(1)}px, ${(layerIdx * -1.4).toFixed(1)}px, ${(layerIdx * 1.9).toFixed(1)}px)`,
-                      filter: layerIdx < 9 ? "brightness(0.80)" : "brightness(1.0)",
+                      transform: `translate3d(${(layerIdx * -1.4).toFixed(1)}px, ${(layerIdx * -2.1).toFixed(1)}px, 0)`,
+                      opacity: layerIdx < 5 ? 0.90 : 1,
                     }}
                   >
                     {!backErr ? (
-                      <img
-                        src={cardBackImg.src}
+                      <img decoding="async"
+                        src={cardBackImg}
                         alt=""
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -2129,8 +2276,8 @@ export function GoldTavernTenReveal({
                     ref={(el) => {
                       cardMotionRefs.current[i] = el
                     }}
-                    className="relative tavern10-card-size cath-card-perspective will-change-transform"
-                    style={{ opacity: skipped ? 1 : 0 }}
+                    className="relative tavern10-card-size cath-card-perspective"
+                    style={{ opacity: skipped ? 1 : 0, visibility: skipped ? "visible" : "hidden" }}
                   >
                     {/* Ground Wood Contact Shadow */}
                     {!skipped && (
@@ -2142,8 +2289,8 @@ export function GoldTavernTenReveal({
                         className="tavern-oct-glass absolute inset-0 pointer-events-none"
                         style={{
                           opacity: 0,
-                          background: "rgba(3, 4, 6, 0.82)",
-                          filter: "blur(6px)",
+                          background: "radial-gradient(ellipse at center, rgba(3,4,6,0.80) 28%, rgba(3,4,6,0.40) 65%, transparent 100%)",
+                          boxShadow: "0 10px 20px rgba(0,0,0,0.58)",
                           transform: "translate3d(-3px, 6px, 0) scale3d(0.98, 0.98, 1)",
                         }}
                       />
@@ -2156,15 +2303,15 @@ export function GoldTavernTenReveal({
                           cardBurstRefs.current[i] = el
                         }}
                         aria-hidden
-                        className="cath-radial-mask-wide absolute -inset-[45%] flex items-center justify-center pointer-events-none z-30 will-change-transform"
+                        className="cath-radial-mask-wide absolute -inset-[45%] flex items-center justify-center pointer-events-none z-30"
                         style={{
                           mixBlendMode: "screen",
                           opacity: 0,
-                          filter: isHigh ? undefined : "sepia(0.55) saturate(1.4) hue-rotate(-14deg)",
+                          visibility: "hidden",
                         }}
                       >
-                        <img
-                          src={crystalBurstImg.src}
+                        <img decoding="async"
+                          src={crystalBurstImg}
                           alt=""
                           draggable={false}
                           referrerPolicy="no-referrer"
@@ -2182,9 +2329,9 @@ export function GoldTavernTenReveal({
                         aria-hidden
                         className="absolute -inset-6 rounded-full pointer-events-none z-30"
                         style={{
-                          mixBlendMode: "screen",
                           opacity: 0,
-                          background: `radial-gradient(circle at center, rgba(255,254,248,0.96) 0%, ${rHex}bb 34%, transparent 68%)`,
+                          visibility: "hidden",
+                          background: `radial-gradient(circle at center, rgba(255,254,248,0.92) 0%, ${rHex}aa 34%, transparent 68%)`,
                         }}
                       />
                     )}
@@ -2246,12 +2393,12 @@ export function GoldTavernTenReveal({
                       <div
                         className="cath-card-face"
                         style={{
-                          filter: "drop-shadow(0 12px 24px rgba(0,0,0,0.82))",
+                          boxShadow: "0 12px 24px rgba(0,0,0,0.82)",
                         }}
                       >
                         {!backErr ? (
-                          <img
-                            src={cardBackImg.src}
+                          <img decoding="async"
+                            src={cardBackImg}
                             alt="Mặt sau lá bài Quán Lữ Hành"
                             draggable={false}
                             referrerPolicy="no-referrer"
@@ -2269,16 +2416,16 @@ export function GoldTavernTenReveal({
                       <div
                         className="cath-card-face cath-card-face--front"
                         style={{
-                          filter: isHigh
-                            ? `drop-shadow(0 14px 28px rgba(0,0,0,0.88)) drop-shadow(0 0 22px ${rHex}66)`
+                          boxShadow: isHigh
+                            ? `0 14px 28px rgba(0,0,0,0.88), 0 0 22px ${rHex}66`
                             : isDramatic
-                            ? `drop-shadow(0 12px 24px rgba(0,0,0,0.85)) drop-shadow(0 0 14px ${rHex}44)`
-                            : "drop-shadow(0 10px 20px rgba(0,0,0,0.82))",
+                            ? `0 12px 24px rgba(0,0,0,0.85), 0 0 14px ${rHex}44`
+                            : "0 10px 20px rgba(0,0,0,0.82)",
                         }}
                       >
                         {!frontErr ? (
-                          <img
-                            src={cardFrontImg.src}
+                          <img decoding="async"
+                            src={cardFrontImg}
                             alt=""
                             aria-hidden
                             draggable={false}
@@ -2371,7 +2518,7 @@ export function GoldTavernTenReveal({
                             >
                               <div className="tavern-oct-portrait w-full h-full overflow-hidden bg-[#12191c] flex items-center justify-center">
                                 {card.avatarSrc && !avatarErrs[i] ? (
-                                  <img
+                                  <img decoding="async"
                                     src={card.avatarSrc}
                                     alt={card.name}
                                     draggable={false}
@@ -2400,7 +2547,7 @@ export function GoldTavernTenReveal({
                             >
                               {RARITY_LABEL[card.rarity]}
                             </p>
-                            <h2 className="font-fantasy text-[8.5px] sm:text-[10.5px] font-bold tracking-[0.01em] text-[#f7f0e2] leading-[1.15] line-clamp-2 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                            <h2 className="font-fantasy text-[8.5px] sm:text-[10.5px] font-bold tracking-[0.01em] text-[#f7f0e2] leading-[1.15] line-clamp-2 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
                               {card.name}
                             </h2>
                           </div>
@@ -2423,7 +2570,7 @@ export function GoldTavernTenReveal({
             ref={armsOverlayRef}
             aria-hidden
             className="absolute inset-0 pointer-events-none z-35 overflow-hidden"
-            style={{ opacity: 0 }}
+            style={{ opacity: 0, visibility: "hidden" }}
           >
             {/* Dealer's RIGHT Arm (Screen-LEFT, w/ Brass Ring — Slides the Deck!) */}
             <div
@@ -2458,17 +2605,17 @@ export function GoldTavernTenReveal({
                 className="absolute inset-0 pointer-events-none"
                 style={{ opacity: 0.36 }}
               >
-                <img
-                  src={dealerArmLeftImg.src}
+                <img decoding="async"
+                  src={dealerArmLeftImg}
                   alt=""
                   draggable={false}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-contain"
-                  style={{ filter: "brightness(0) blur(12px)" }}
+                  style={{ filter: "brightness(0)", opacity: 0.48 }}
                 />
               </div>
-              <img
-                src={dealerArmLeftImg.src}
+              <img decoding="async"
+                src={dealerArmLeftImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -2508,17 +2655,17 @@ export function GoldTavernTenReveal({
                 className="absolute inset-0 pointer-events-none"
                 style={{ opacity: 0.28 }}
               >
-                <img
-                  src={dealerArmRightImg.src}
+                <img decoding="async"
+                  src={dealerArmRightImg}
                   alt=""
                   draggable={false}
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-contain"
-                  style={{ filter: "brightness(0) blur(12px)" }}
+                  style={{ filter: "brightness(0)", opacity: 0.48 }}
                 />
               </div>
-              <img
-                src={dealerArmRightImg.src}
+              <img decoding="async"
+                src={dealerArmRightImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -2547,7 +2694,7 @@ export function GoldTavernTenReveal({
             e.stopPropagation()
             handleSkipToReveal()
           }}
-          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#d6b77d]/35 bg-[#0e1417]/80 backdrop-blur-md px-4 py-2 text-xs font-medium tracking-wide text-[#efe3c6] hover:bg-[#192328]/90 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
+          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#d6b77d]/35 bg-[#0e1417]/92 px-4 py-2 text-xs font-medium tracking-wide text-[#efe3c6] hover:bg-[#192328] transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
         >
           <FastForward className="size-3.5" />
           Bỏ Qua
@@ -2562,7 +2709,7 @@ export function GoldTavernTenReveal({
             animation: skipped ? undefined : "kf-cath-cta-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards",
           }}
         >
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[#e3cfa2]/25 bg-[#0e1417]/82 backdrop-blur-md px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[#e3cfa2]/25 bg-[#0e1417]/92 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
             {raritySummary.map((entry, idx) => (
               <span key={entry.rarity} className="inline-flex items-center gap-1.5 text-[11px] font-medium">
                 {idx > 0 && <span aria-hidden className="text-[#e3cfa2]/30 mr-1.5">•</span>}

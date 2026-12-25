@@ -7,7 +7,7 @@ import { ORIGIN_LABEL, ROLE_LABEL } from "@/lib/game/data/factions"
 import { RARITY_LABEL, RARITY_TEXT_CLASS } from "@/lib/game/data/rarity"
 import { PASSIVES, SKILLS } from "@/lib/game/data/skills"
 import { useAvatar } from "@/hooks/use-avatar"
-import { getHeroAvatarImgClass } from "@/lib/game/avatar/resolve-avatar"
+import { getHeroAvatarImgClass, isEmblemAvatarSrc } from "@/lib/game/avatar/resolve-avatar"
 import { SkillEmblem } from "./skill-emblem"
 import { INDIE_ART, IndieFlourishDivider } from "./indie-art"
 import type { HeroTemplate, Origin, Role, Skill } from "@/lib/game/types"
@@ -64,10 +64,11 @@ export function HeroSplashHeader({
   })
   const RoleIcon = ROLE_ICON[tpl.role] ?? Sword
   const bannerGrad = RARITY_ACCENT_GRADIENT[tpl.rarity] ?? RARITY_ACCENT_GRADIENT.rare
+  const isEmblem = isEmblemAvatarSrc(avatarSrc, tpl.id)
 
   return (
     <div className={cn("relative overflow-hidden rounded-t-xl border-b border-[#c79a4b]/35 bg-gradient-to-r shrink-0", bannerGrad)}>
-      <img
+      <img decoding="async"
         src={INDIE_ART.guildStudy}
         alt=""
         aria-hidden
@@ -75,13 +76,13 @@ export function HeroSplashHeader({
         className="absolute inset-0 w-full h-full object-cover opacity-42 pointer-events-none select-none"
       />
       {avatarSrc && !imgErr && !locked && (
-        <img
+        <img decoding="async"
           src={avatarSrc}
           alt=""
           aria-hidden
           referrerPolicy="no-referrer"
           className={cn(
-            "absolute -right-6 -top-8 w-56 h-56 opacity-24 blur-[1px] pointer-events-none select-none",
+            "absolute -right-6 -top-8 w-56 h-56 opacity-24 pointer-events-none select-none",
             tpl.id === "h_florenwalker" ? "object-cover object-[50%_18%]" : "object-cover object-center",
           )}
         />
@@ -89,32 +90,44 @@ export function HeroSplashHeader({
       <div className="absolute inset-0 bg-gradient-to-r from-[#111420]/94 via-[#161926]/82 to-[#131624]/68 pointer-events-none" />
       <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#e2b154]/65 to-transparent pointer-events-none" />
 
-      <div className={cn("relative z-10 flex items-center gap-3", compact ? "px-3.5 py-2.5" : "p-4 sm:p-5 items-start sm:gap-4")}>
+      <div className={cn("relative z-10 flex items-center gap-3", compact ? "px-3.5 py-2.5" : "p-4 sm:p-5 items-end sm:gap-5")}>
         <div
           className={cn(
-            "relative rounded-xl shrink-0 overflow-hidden border-2 bg-[#141724]",
-            compact ? "size-14" : "size-16 sm:size-20",
-            locked
-              ? "border-[#5d5a53]/60 grayscale opacity-70"
-              : "border-[#e2b154]/85 shadow-[0_0_24px_rgba(226,177,84,0.3)]",
+            "relative shrink-0 flex items-end justify-center",
+            compact ? "h-16 w-16" : "h-24 w-24 sm:h-28 sm:w-28",
+            locked && "grayscale opacity-60",
           )}
         >
+          <span
+            aria-hidden
+            className="octo-sprite-shadow pointer-events-none absolute bottom-0 left-1/2 h-3.5 w-[80%] -translate-x-1/2 rounded-full"
+          />
+          {!locked && (
+            <span
+              aria-hidden
+              className="octo-floor-ring octo-floor-ring--active pointer-events-none absolute -bottom-1 left-1/2 h-7 w-[92%] -translate-x-1/2 opacity-55"
+            />
+          )}
           {avatarSrc && !imgErr ? (
-            <img
+            <img decoding="async"
               src={avatarSrc}
               alt={tpl.name}
               referrerPolicy="no-referrer"
               onError={() => setImgErr(true)}
-              className={getHeroAvatarImgClass(tpl.id)}
+              className={
+                isEmblem
+                  ? "relative z-10 size-full object-contain opacity-90"
+                  : getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop octo-sprite-idle")
+              }
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-[#181c2c]">
-              <RoleIcon className={cn(compact ? "size-6" : "size-8", "text-[#e2b154]/85")} />
+            <div className="relative z-10 mb-3 flex items-center justify-center">
+              <RoleIcon className={cn(compact ? "size-7" : "size-10", "text-[#e2b154]/85")} />
             </div>
           )}
           {locked && (
-            <div className="absolute inset-0 bg-black/65 flex items-center justify-center">
-              <Lock className="size-5 text-[#e6dfd1]/80" />
+            <div className="absolute inset-0 z-20 flex items-center justify-center">
+              <Lock className="size-6 text-[#e6dfd1]/90" />
             </div>
           )}
         </div>
@@ -140,7 +153,7 @@ export function HeroSplashHeader({
           </div>
 
           <div className="flex items-baseline gap-2.5 flex-wrap">
-            <h2 className={cn("font-fantasy font-black tracking-tight text-[#f8f1e0] drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]", compact ? "text-lg sm:text-xl" : "text-xl sm:text-2xl")}>
+            <h2 className={cn("font-fantasy font-black tracking-tight text-[#f8f1e0] [text-shadow:0_2px_10px_rgba(0,0,0,0.85)]", compact ? "text-lg sm:text-xl" : "text-xl sm:text-2xl")}>
               {locked ? "Chưa Khám Phá" : tpl.name}
             </h2>
             {level !== undefined && !locked && (

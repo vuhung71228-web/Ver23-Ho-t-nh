@@ -3,388 +3,387 @@
 import { useId } from "react"
 import type { ItemPassive, ItemTemplate, Rarity } from "@/lib/game/types"
 import { cn } from "@/lib/utils"
-import artShardImg from "@/src/assets/images/art_shard_1796902177176.jpg"
-import artCoinImg from "@/src/assets/images/art_coin_1796902177464.jpg"
-import artScrollImg from "@/src/assets/images/art_scroll_1796902176917.jpg"
-import artRelicImg from "@/src/assets/images/art_relic_1796902178637.jpg"
-import artGodshardImg from "@/src/assets/images/art_godshard_1796902179076.jpg"
-import artCosmiceggImg from "@/src/assets/images/art_cosmicegg_1796902179011.jpg"
-import artTimecrystalImg from "@/src/assets/images/art_timecrystal_1796902581605.jpg"
-import artSoulflameImg from "@/src/assets/images/art_soulflame_1796902974881.jpg"
-import artGenesisImg from "@/src/assets/images/art_genesis_1796902583041.jpg"
-import pMinorImg from "@/src/assets/images/p_minor_1796902584710.jpg"
-import pMinorManaImg from "@/src/assets/images/p_minor_mana_1796902972679.jpg"
-import pRageImg from "@/src/assets/images/p_rage_1796902583874.jpg"
-import pMediumImg from "@/src/assets/images/p_medium_1796903119786.jpg"
-import pMajorImg from "@/src/assets/images/p_major_1796903121998.jpg"
-import pHasteImg from "@/src/assets/images/p_haste_1796903121137.jpg"
-import pIronImg from "@/src/assets/images/p_iron_1796903121485.jpg"
-import pRegenImg from "@/src/assets/images/p_regen_1796903122216.jpg"
-import pShieldImg from "@/src/assets/images/p_shield_1796903122261.jpg"
-import pMediumManaImg from "@/src/assets/images/p_medium_mana_1796903315262.jpg"
-import pMajorManaImg from "@/src/assets/images/p_major_mana_1796903315914.jpg"
-import pElixirImg from "@/src/assets/images/p_elixir_1796903316455.jpg"
-import pGodbloodImg from "@/src/assets/images/p_godblood_1796903317558.jpg"
-import pLuckSmallImg from "@/src/assets/images/p_luck_small_1796903315580.jpg"
-import pLuckMediumImg from "@/src/assets/images/p_luck_medium_1796903318377.jpg"
-import pLuckLargeImg from "@/src/assets/images/p_luck_large_1796903648024.jpg"
-import wShortswordImg from "@/src/assets/images/w_shortsword_1796903646179.jpg"
-import wWoodbowImg from "@/src/assets/images/w_woodbow_1796903646888.jpg"
-import wAppstaffImg from "@/src/assets/images/w_appstaff_1796903648733.jpg"
-import wIrondaggerImg from "@/src/assets/images/w_irondagger_1796903648138.jpg"
-import wWoodclubImg from "@/src/assets/images/w_woodclub_1796903651335.jpg"
-import wBonewandImg from "@/src/assets/images/w_bonewand_1796903845175.jpg"
-import wBruteaxeImg from "@/src/assets/images/w_bruteaxe_1796903847168.jpg"
-import wChannelwandImg from "@/src/assets/images/w_channelwand_1796903847005.jpg"
-import wMirrordaggerImg from "@/src/assets/images/w_mirrordagger_1796903848692.jpg"
-import wGuardswornImg from "@/src/assets/images/w_guardsworn_1796903847569.jpg"
-import wSteelbladeImg from "@/src/assets/images/w_steelblade_1796903847612.jpg"
-import wArcanewandImg from "@/src/assets/images/w_arcanewand_1796905619169.jpg"
-import wHuntbowImg from "@/src/assets/images/w_huntbow_1796905620127.jpg"
-import wFlamebladeImg from "@/src/assets/images/w_flameblade_1796905619209.jpg"
-import wVenomtoothImg from "@/src/assets/images/w_venomtooth_1796905620565.jpg"
-import wThundermaceImg from "@/src/assets/images/w_thundermace_1796905621205.jpg"
-import wVitalbreakerImg from "@/src/assets/images/w_vitalbreaker_1796905621783.jpg"
-import wResonancebowImg from "@/src/assets/images/w_resonancebow_1796905824620.jpg"
-import wShardstaffImg from "@/src/assets/images/w_shardstaff_1796905825538.jpg"
-import wSilentedgeImg from "@/src/assets/images/w_silentedge_1796905824157.jpg"
-import wShieldchantImg from "@/src/assets/images/w_shieldchant_1796905826044.jpg"
-import wCounterfistImg from "@/src/assets/images/w_counterfist_1796905825277.jpg"
-import wDragonfangImg from "@/src/assets/images/w_dragonfang_1796905826366.jpg"
-import wVoidstaffImg from "@/src/assets/images/w_voidstaff_1796906259239.jpg"
-import wExecutionerImg from "@/src/assets/images/w_executioner_1796906259289.jpg"
-import wFrostlanceImg from "@/src/assets/images/w_frostlance_1796906259979.jpg"
-import wRunehammerImg from "@/src/assets/images/w_runehammer_1796906260755.jpg"
-import wWarbountyImg from "@/src/assets/images/w_warbounty_1796906260789.jpg"
-import wSoulcapacitorImg from "@/src/assets/images/w_soulcapacitor_1796906261741.jpg"
-import wVeteranbladeImg from "@/src/assets/images/w_veteranblade_1796906420425.jpg"
-import wTwinbladeImg from "@/src/assets/images/w_twinblade_1796906421993.jpg"
-import wHeatblastImg from "@/src/assets/images/w_heatblast_1796906420445.jpg"
-import wWarlanceImg from "@/src/assets/images/w_warlance_1796906423220.jpg"
-import wSilentbowImg from "@/src/assets/images/w_silentbow_1796906422493.jpg"
-import wSunbladeImg from "@/src/assets/images/w_sunblade_1796906422512.jpg"
-import wMoonglaiveImg from "@/src/assets/images/w_moonglaive_1796906924155.jpg"
-import wStormcallerImg from "@/src/assets/images/w_stormcaller_1796906924966.jpg"
-import wSunderaxeImg from "@/src/assets/images/w_sunderaxe_1796906924911.jpg"
-import wNullbladeImg from "@/src/assets/images/w_nullblade_1796906925428.jpg"
-import wVitalbladeImg from "@/src/assets/images/w_vitalblade_1796906925524.jpg"
-import wVoidmirrorImg from "@/src/assets/images/w_voidmirror_1796906925693.jpg"
-import wHeadhunterImg from "@/src/assets/images/w_headhunter_1796907132586.jpg"
-import wAbsorbhammerImg from "@/src/assets/images/w_absorbhammer_1796907132963.jpg"
-import wCritstormImg from "@/src/assets/images/w_critstorm_1796907133798.jpg"
-import wYinyangImg from "@/src/assets/images/w_yinyang_1796907134785.jpg"
-import wMarkerbowImg from "@/src/assets/images/w_markerbow_1796907134471.jpg"
-import wAllywandImg from "@/src/assets/images/w_allywand_1796907134142.jpg"
-import wGodreaverImg from "@/src/assets/images/w_godreaver_1796910456981.jpg"
-import wChaosrendImg from "@/src/assets/images/w_chaosrend_1796910455191.jpg"
-import wCrescentbladeImg from "@/src/assets/images/w_crescentblade_1796910455718.jpg"
-import wAbyssalImg from "@/src/assets/images/w_abyssal_1796910454870.jpg"
-import wVoidabsorberImg from "@/src/assets/images/w_voidabsorber_1796910456861.jpg"
-import aClothrobeImg from "@/src/assets/images/a_clothrobe_u_1797295160721.jpg"
-import aLeatherImg from "@/src/assets/images/a_leather_u_1797295160468.jpg"
-import aStuddedImg from "@/src/assets/images/a_studded_u_1797295160030.jpg"
-import aApprenticerobeImg from "@/src/assets/images/a_apprenticerobe_u_1797295161913.jpg"
-import aHuntervestImg from "@/src/assets/images/a_huntervest_u_1797295160923.jpg"
-import aChainImg from "@/src/assets/images/a_chain_u_1797295162721.jpg"
-import aSilkrobeImg from "@/src/assets/images/a_silkrobe_1797295421869.jpg"
-import aBrigandineImg from "@/src/assets/images/a_brigandine_1797295421725.jpg"
-import aThornmailImg from "@/src/assets/images/a_thornmail_1797295422166.jpg"
-import aPlateImg from "@/src/assets/images/a_plate_1797295421999.jpg"
-import aArcanevestImg from "@/src/assets/images/a_arcanevest_1797295422924.jpg"
-import aPhoenixmailImg from "@/src/assets/images/a_phoenixmail_1797295423142.jpg"
-import aObsidianplateImg from "@/src/assets/images/a_obsidianplate_1797296165528.jpg"
-import aDragonscaleImg from "@/src/assets/images/a_dragonscale_1797296166440.jpg"
-import aEternalbastionImg from "@/src/assets/images/a_eternalbastion_1797296166718.jpg"
-import aThornedaegisImg from "@/src/assets/images/a_thornedaegis_1797296167475.jpg"
-import aIronfortressImg from "@/src/assets/images/a_ironfortress_1797296168094.jpg"
-import aVoidplateImg from "@/src/assets/images/a_voidplate_1797296168737.jpg"
-import aDawnwardImg from "@/src/assets/images/a_dawnward_1797296517293.jpg"
-import aMirrorplateImg from "@/src/assets/images/a_mirrorplate_1797296517954.jpg"
-import aSoulshieldImg from "@/src/assets/images/a_soulshield_1797296518255.jpg"
-import aVengefulImg from "@/src/assets/images/a_vengeful_1797296518138.jpg"
-import aChronoplateImg from "@/src/assets/images/a_chronoplate_1797296519142.jpg"
-import aCelestialImg from "@/src/assets/images/a_celestial_1797296518831.jpg"
-import aPhantomWrapImg from "@/src/assets/images/a_phantom_wrap_1797297336779.jpg"
-import aSoulweaveImg from "@/src/assets/images/a_soulweave_1797297337411.jpg"
-import aPrismaticImg from "@/src/assets/images/a_prismatic_1797297337621.jpg"
-import aIronwrathImg from "@/src/assets/images/a_ironwrath_1797297336644.jpg"
-import aLifeanchorImg from "@/src/assets/images/a_lifeanchor_1797297337012.jpg"
-import aFortressImg from "@/src/assets/images/a_fortress_1797297338441.jpg"
-import aSoulbondImg from "@/src/assets/images/a_soulbond_1797298184293.jpg"
-import tAmuletImg from "@/src/assets/images/t_amulet_v2_1797298601335.jpg"
-import tCopperringImg from "@/src/assets/images/t_copperring_1797298184760.jpg"
-import tIronpendantImg from "@/src/assets/images/t_ironpendant_v2_1797298602857.jpg"
-import tSilverearringImg from "@/src/assets/images/t_silverearring_1797298184303.jpg"
-import aNullplateImg from "@/src/assets/images/a_nullplate_v3_1797299310460.jpg"
-import tRunicstoneImg from "@/src/assets/images/t_runicstone_v2_1797299365030.jpg"
-import tFocusringImg from "@/src/assets/images/t_focusring_1797299312429.jpg"
-import tBloodbandImg from "@/src/assets/images/t_bloodband_1797299310965.jpg"
-import tSwiftbandImg from "@/src/assets/images/t_swiftband_1797299311078.jpg"
-import tWarpendantImg from "@/src/assets/images/t_warpendant_1797299313002.jpg"
-import tSwiftcloakImg from "@/src/assets/images/t_swiftcloak_1797300043091.jpg"
-import tManaprismImg from "@/src/assets/images/t_manaprism_1797300044690.jpg"
-import tBloodgemImg from "@/src/assets/images/t_bloodgem_1797300044239.jpg"
-import tGuardianbroochImg from "@/src/assets/images/t_guardianbrooch_1797300044180.jpg"
-import tPhoenixfeatherImg from "@/src/assets/images/t_phoenixfeather_1797300043515.jpg"
-import tDragoneyeImg from "@/src/assets/images/t_dragoneye_1797300044073.jpg"
-import tStormcrownImg from "@/src/assets/images/t_stormcrown_1797300420500.jpg"
-import tWindmarkImg from "@/src/assets/images/t_windmark_1797300419384.jpg"
-import tVoidcrownImg from "@/src/assets/images/t_voidcrown_1797300420163.jpg"
-import tSouljewelImg from "@/src/assets/images/t_souljewel_1797300420152.jpg"
-import tDualcoreImg from "@/src/assets/images/t_dualcore_1797300419857.jpg"
-import tEyeofcosmosImg from "@/src/assets/images/t_eyeofcosmos_1797300421573.jpg"
-import tSlayerSealImg from "@/src/assets/images/t_slayer_seal_1797355361053.jpg"
-import tVoidPrismImg from "@/src/assets/images/t_void_prism_1797300587357.jpg"
-import tGhostTrophyImg from "@/src/assets/images/t_ghost_trophy_1797300587235.jpg"
-import tMirrorAmuletImg from "@/src/assets/images/t_mirror_amulet_1797355363326.jpg"
-import tPantheonMarkImg from "@/src/assets/images/t_pantheon_mark_1797355363261.jpg"
-import tReversalMirrorImg from "@/src/assets/images/t_reversal_mirror_1797300588087.jpg"
-import tTemporalGemImg from "@/src/assets/images/t_temporal_gem_1797355481861.jpg"
-import tAetherCoreImg from "@/src/assets/images/t_aether_core_1797355482669.jpg"
-import tSupremacyCrownImg from "@/src/assets/images/t_supremacy_crown_1797355483625.jpg"
-import tVoidEyeImg from "@/src/assets/images/t_void_eye_1797355481231.jpg"
-import tAutoultTImg from "@/src/assets/images/t_autoult_t_1797355484501.jpg"
-import tAutoultDImg from "@/src/assets/images/t_autoult_d_1797355485772.jpg"
-import tAutoultPImg from "@/src/assets/images/t_autoult_p_1797355622260.jpg"
-import tPhoenixTImg from "@/src/assets/images/t_phoenix_t_1797355622688.jpg"
-import tPhoenixDImg from "@/src/assets/images/t_phoenix_d_1797355624851.jpg"
-import tPhoenixPImg from "@/src/assets/images/t_phoenix_p_1797355624093.jpg"
-import wParadoxstaffImg from "@/src/assets/images/w_paradoxstaff_1797355624542.jpg"
-import wStarforgeImg from "@/src/assets/images/w_starforge_1797355626436.jpg"
-import wReflectionstaffImg from "@/src/assets/images/w_reflectionstaff_1797355799979.jpg"
-import wGodslayerImg from "@/src/assets/images/w_godslayer_1797355800044.jpg"
-import wSouldrainImg from "@/src/assets/images/w_souldrain_1797355799624.jpg"
-import wChainlightningImg from "@/src/assets/images/w_chainlightning_1797355798536.jpg"
-import wEchobladeImg from "@/src/assets/images/w_echoblade_1797355800209.jpg"
-import wJudgmentImg from "@/src/assets/images/w_judgment_1797355802543.jpg"
-import wRealityfractureImg from "@/src/assets/images/w_realityfracture_1797355968798.jpg"
-import wTwinsoulImg from "@/src/assets/images/w_twinsoul_1797355968873.jpg"
-import wWorldenderImg from "@/src/assets/images/w_worldender_1797355969807.jpg"
-import wOmegaImg from "@/src/assets/images/w_omega_1797355970522.jpg"
-import wFrenzybladeImg from "@/src/assets/images/w_frenzyblade_1797355970903.jpg"
-import wDeathruneImg from "@/src/assets/images/w_deathrune_1797355970841.jpg"
-import wBloodoathImg from "@/src/assets/images/w_bloodoath_1797356193527.jpg"
-import wStormboltImg from "@/src/assets/images/w_stormbolt_1797356194486.jpg"
-import wCursedgeImg from "@/src/assets/images/w_cursedge_1797356193199.jpg"
-import wSouldrainTImg from "@/src/assets/images/w_souldrain_t_1797356195528.jpg"
-import wDivinefrenzImg from "@/src/assets/images/w_divinefrenz_1797356195147.jpg"
-import wTimewarpbladeImg from "@/src/assets/images/w_timewarpblade_1797356197976.jpg"
-import wEchobladeDivineImg from "@/src/assets/images/w_echoblade_divine_v3_1797357005027.jpg"
-import wDeathruneDivineImg from "@/src/assets/images/w_deathrune_divine_1797356449526.jpg"
-import wBloodpactDivineImg from "@/src/assets/images/w_bloodpact_divine_v3_1797357004888.jpg"
-import wPrimalfrenzyImg from "@/src/assets/images/w_primalfrenzy_v3_1797357005114.jpg"
-import wPrimordialoathImg from "@/src/assets/images/w_primordialoath_1797356451760.jpg"
-import wPrimalstormImg from "@/src/assets/images/w_primalstorm_v3_1797357005144.jpg"
-import wDominionbladeImg from "@/src/assets/images/w_dominionblade_v2_1797358093486.jpg"
-import wDeathpointImg from "@/src/assets/images/w_deathpoint_v2_1797358093685.jpg"
-import wPiercingbowImg from "@/src/assets/images/w_piercingbow_v2_1797358096432.jpg"
-import wSoulswapImg from "@/src/assets/images/w_soulswap_v2_1797358096531.jpg"
-import wEarthpulseImg from "@/src/assets/images/w_earthpulse_v2_1797358096517.jpg"
-import wGalaxystaffImg from "@/src/assets/images/w_galaxystaff_v2_1797358097570.jpg"
-import wPainconverterImg from "@/src/assets/images/w_painconverter_v2_1797359289725.jpg"
-import wPhantomcloneImg from "@/src/assets/images/w_phantomclone_v2_1797359290799.jpg"
-import wTimereverseImg from "@/src/assets/images/w_timereverse_v2_1797359289676.jpg"
-import wDelaybowImg from "@/src/assets/images/w_delaybow_v2_1797359291821.jpg"
-import wGuardretributeImg from "@/src/assets/images/w_guardretribute_v2_1797359292533.jpg"
-import wSymbiobladeImg from "@/src/assets/images/w_symbioblade_v2_1797359292652.jpg"
-import wSpelleaterImg from "@/src/assets/images/w_spelleater_1797359850359.jpg"
-import wLastbreathImg from "@/src/assets/images/w_lastbreath_1797359850823.jpg"
-import wUltrachainImg from "@/src/assets/images/w_ultrachain_1797359855992.jpg"
-import wHeartseekerImg from "@/src/assets/images/w_heartseeker_1797359856644.jpg"
-import wLoopstaffImg from "@/src/assets/images/w_loopstaff_1797359855905.jpg"
-import wShadowselfImg from "@/src/assets/images/w_shadowself_1797359857471.jpg"
-
+const artShardImg = "/assets/images/art_shard_1796902177176.jpg"
+const artCoinImg = "/assets/images/art_coin_1796902177464.jpg"
+const artScrollImg = "/assets/images/art_scroll_1796902176917.jpg"
+const artRelicImg = "/assets/images/art_relic_1796902178637.jpg"
+const artGodshardImg = "/assets/images/art_godshard_1796902179076.jpg"
+const artCosmiceggImg = "/assets/images/art_cosmicegg_1796902179011.jpg"
+const artTimecrystalImg = "/assets/images/art_timecrystal_1796902581605.jpg"
+const artSoulflameImg = "/assets/images/art_soulflame_1796902974881.jpg"
+const artGenesisImg = "/assets/images/art_genesis_1796902583041.jpg"
+const pMinorImg = "/assets/images/p_minor_1796902584710.jpg"
+const pMinorManaImg = "/assets/images/p_minor_mana_1796902972679.jpg"
+const pRageImg = "/assets/images/p_rage_1796902583874.jpg"
+const pMediumImg = "/assets/images/p_medium_1796903119786.jpg"
+const pMajorImg = "/assets/images/p_major_1796903121998.jpg"
+const pHasteImg = "/assets/images/p_haste_1796903121137.jpg"
+const pIronImg = "/assets/images/p_iron_1796903121485.jpg"
+const pRegenImg = "/assets/images/p_regen_1796903122216.jpg"
+const pShieldImg = "/assets/images/p_shield_1796903122261.jpg"
+const pMediumManaImg = "/assets/images/p_medium_mana_1796903315262.jpg"
+const pMajorManaImg = "/assets/images/p_major_mana_1796903315914.jpg"
+const pElixirImg = "/assets/images/p_elixir_1796903316455.jpg"
+const pGodbloodImg = "/assets/images/p_godblood_1796903317558.jpg"
+const pLuckSmallImg = "/assets/images/p_luck_small_1796903315580.jpg"
+const pLuckMediumImg = "/assets/images/p_luck_medium_1796903318377.jpg"
+const pLuckLargeImg = "/assets/images/p_luck_large_1796903648024.jpg"
+const wShortswordImg = "/assets/images/w_shortsword_1796903646179.jpg"
+const wWoodbowImg = "/assets/images/w_woodbow_1796903646888.jpg"
+const wAppstaffImg = "/assets/images/w_appstaff_1796903648733.jpg"
+const wIrondaggerImg = "/assets/images/w_irondagger_1796903648138.jpg"
+const wWoodclubImg = "/assets/images/w_woodclub_1796903651335.jpg"
+const wBonewandImg = "/assets/images/w_bonewand_1796903845175.jpg"
+const wBruteaxeImg = "/assets/images/w_bruteaxe_1796903847168.jpg"
+const wChannelwandImg = "/assets/images/w_channelwand_1796903847005.jpg"
+const wMirrordaggerImg = "/assets/images/w_mirrordagger_1796903848692.jpg"
+const wGuardswornImg = "/assets/images/w_guardsworn_1796903847569.jpg"
+const wSteelbladeImg = "/assets/images/w_steelblade_1796903847612.jpg"
+const wArcanewandImg = "/assets/images/w_arcanewand_1796905619169.jpg"
+const wHuntbowImg = "/assets/images/w_huntbow_1796905620127.jpg"
+const wFlamebladeImg = "/assets/images/w_flameblade_1796905619209.jpg"
+const wVenomtoothImg = "/assets/images/w_venomtooth_1796905620565.jpg"
+const wThundermaceImg = "/assets/images/w_thundermace_1796905621205.jpg"
+const wVitalbreakerImg = "/assets/images/w_vitalbreaker_1796905621783.jpg"
+const wResonancebowImg = "/assets/images/w_resonancebow_1796905824620.jpg"
+const wShardstaffImg = "/assets/images/w_shardstaff_1796905825538.jpg"
+const wSilentedgeImg = "/assets/images/w_silentedge_1796905824157.jpg"
+const wShieldchantImg = "/assets/images/w_shieldchant_1796905826044.jpg"
+const wCounterfistImg = "/assets/images/w_counterfist_1796905825277.jpg"
+const wDragonfangImg = "/assets/images/w_dragonfang_1796905826366.jpg"
+const wVoidstaffImg = "/assets/images/w_voidstaff_1796906259239.jpg"
+const wExecutionerImg = "/assets/images/w_executioner_1796906259289.jpg"
+const wFrostlanceImg = "/assets/images/w_frostlance_1796906259979.jpg"
+const wRunehammerImg = "/assets/images/w_runehammer_1796906260755.jpg"
+const wWarbountyImg = "/assets/images/w_warbounty_1796906260789.jpg"
+const wSoulcapacitorImg = "/assets/images/w_soulcapacitor_1796906261741.jpg"
+const wVeteranbladeImg = "/assets/images/w_veteranblade_1796906420425.jpg"
+const wTwinbladeImg = "/assets/images/w_twinblade_1796906421993.jpg"
+const wHeatblastImg = "/assets/images/w_heatblast_1796906420445.jpg"
+const wWarlanceImg = "/assets/images/w_warlance_1796906423220.jpg"
+const wSilentbowImg = "/assets/images/w_silentbow_1796906422493.jpg"
+const wSunbladeImg = "/assets/images/w_sunblade_1796906422512.jpg"
+const wMoonglaiveImg = "/assets/images/w_moonglaive_1796906924155.jpg"
+const wStormcallerImg = "/assets/images/w_stormcaller_1796906924966.jpg"
+const wSunderaxeImg = "/assets/images/w_sunderaxe_1796906924911.jpg"
+const wNullbladeImg = "/assets/images/w_nullblade_1796906925428.jpg"
+const wVitalbladeImg = "/assets/images/w_vitalblade_1796906925524.jpg"
+const wVoidmirrorImg = "/assets/images/w_voidmirror_1796906925693.jpg"
+const wHeadhunterImg = "/assets/images/w_headhunter_1796907132586.jpg"
+const wAbsorbhammerImg = "/assets/images/w_absorbhammer_1796907132963.jpg"
+const wCritstormImg = "/assets/images/w_critstorm_1796907133798.jpg"
+const wYinyangImg = "/assets/images/w_yinyang_1796907134785.jpg"
+const wMarkerbowImg = "/assets/images/w_markerbow_1796907134471.jpg"
+const wAllywandImg = "/assets/images/w_allywand_1796907134142.jpg"
+const wGodreaverImg = "/assets/images/w_godreaver_1796910456981.jpg"
+const wChaosrendImg = "/assets/images/w_chaosrend_1796910455191.jpg"
+const wCrescentbladeImg = "/assets/images/w_crescentblade_1796910455718.jpg"
+const wAbyssalImg = "/assets/images/w_abyssal_1796910454870.jpg"
+const wVoidabsorberImg = "/assets/images/w_voidabsorber_1796910456861.jpg"
+const aClothrobeImg = "/assets/images/a_clothrobe_u_1797295160721.jpg"
+const aLeatherImg = "/assets/images/a_leather_u_1797295160468.jpg"
+const aStuddedImg = "/assets/images/a_studded_u_1797295160030.jpg"
+const aApprenticerobeImg = "/assets/images/a_apprenticerobe_u_1797295161913.jpg"
+const aHuntervestImg = "/assets/images/a_huntervest_u_1797295160923.jpg"
+const aChainImg = "/assets/images/a_chain_u_1797295162721.jpg"
+const aSilkrobeImg = "/assets/images/a_silkrobe_1797295421869.jpg"
+const aBrigandineImg = "/assets/images/a_brigandine_1797295421725.jpg"
+const aThornmailImg = "/assets/images/a_thornmail_1797295422166.jpg"
+const aPlateImg = "/assets/images/a_plate_1797295421999.jpg"
+const aArcanevestImg = "/assets/images/a_arcanevest_1797295422924.jpg"
+const aPhoenixmailImg = "/assets/images/a_phoenixmail_1797295423142.jpg"
+const aObsidianplateImg = "/assets/images/a_obsidianplate_1797296165528.jpg"
+const aDragonscaleImg = "/assets/images/a_dragonscale_1797296166440.jpg"
+const aEternalbastionImg = "/assets/images/a_eternalbastion_1797296166718.jpg"
+const aThornedaegisImg = "/assets/images/a_thornedaegis_1797296167475.jpg"
+const aIronfortressImg = "/assets/images/a_ironfortress_1797296168094.jpg"
+const aVoidplateImg = "/assets/images/a_voidplate_1797296168737.jpg"
+const aDawnwardImg = "/assets/images/a_dawnward_1797296517293.jpg"
+const aMirrorplateImg = "/assets/images/a_mirrorplate_1797296517954.jpg"
+const aSoulshieldImg = "/assets/images/a_soulshield_1797296518255.jpg"
+const aVengefulImg = "/assets/images/a_vengeful_1797296518138.jpg"
+const aChronoplateImg = "/assets/images/a_chronoplate_1797296519142.jpg"
+const aCelestialImg = "/assets/images/a_celestial_1797296518831.jpg"
+const aPhantomWrapImg = "/assets/images/a_phantom_wrap_1797297336779.jpg"
+const aSoulweaveImg = "/assets/images/a_soulweave_1797297337411.jpg"
+const aPrismaticImg = "/assets/images/a_prismatic_1797297337621.jpg"
+const aIronwrathImg = "/assets/images/a_ironwrath_1797297336644.jpg"
+const aLifeanchorImg = "/assets/images/a_lifeanchor_1797297337012.jpg"
+const aFortressImg = "/assets/images/a_fortress_1797297338441.jpg"
+const aSoulbondImg = "/assets/images/a_soulbond_1797298184293.jpg"
+const tAmuletImg = "/assets/images/t_amulet_v2_1797298601335.jpg"
+const tCopperringImg = "/assets/images/t_copperring_1797298184760.jpg"
+const tIronpendantImg = "/assets/images/t_ironpendant_v2_1797298602857.jpg"
+const tSilverearringImg = "/assets/images/t_silverearring_1797298184303.jpg"
+const aNullplateImg = "/assets/images/a_nullplate_v3_1797299310460.jpg"
+const tRunicstoneImg = "/assets/images/t_runicstone_v2_1797299365030.jpg"
+const tFocusringImg = "/assets/images/t_focusring_1797299312429.jpg"
+const tBloodbandImg = "/assets/images/t_bloodband_1797299310965.jpg"
+const tSwiftbandImg = "/assets/images/t_swiftband_1797299311078.jpg"
+const tWarpendantImg = "/assets/images/t_warpendant_1797299313002.jpg"
+const tSwiftcloakImg = "/assets/images/t_swiftcloak_1797300043091.jpg"
+const tManaprismImg = "/assets/images/t_manaprism_1797300044690.jpg"
+const tBloodgemImg = "/assets/images/t_bloodgem_1797300044239.jpg"
+const tGuardianbroochImg = "/assets/images/t_guardianbrooch_1797300044180.jpg"
+const tPhoenixfeatherImg = "/assets/images/t_phoenixfeather_1797300043515.jpg"
+const tDragoneyeImg = "/assets/images/t_dragoneye_1797300044073.jpg"
+const tStormcrownImg = "/assets/images/t_stormcrown_1797300420500.jpg"
+const tWindmarkImg = "/assets/images/t_windmark_1797300419384.jpg"
+const tVoidcrownImg = "/assets/images/t_voidcrown_1797300420163.jpg"
+const tSouljewelImg = "/assets/images/t_souljewel_1797300420152.jpg"
+const tDualcoreImg = "/assets/images/t_dualcore_1797300419857.jpg"
+const tEyeofcosmosImg = "/assets/images/t_eyeofcosmos_1797300421573.jpg"
+const tSlayerSealImg = "/assets/images/t_slayer_seal_1797355361053.jpg"
+const tVoidPrismImg = "/assets/images/t_void_prism_1797300587357.jpg"
+const tGhostTrophyImg = "/assets/images/t_ghost_trophy_1797300587235.jpg"
+const tMirrorAmuletImg = "/assets/images/t_mirror_amulet_1797355363326.jpg"
+const tPantheonMarkImg = "/assets/images/t_pantheon_mark_1797355363261.jpg"
+const tReversalMirrorImg = "/assets/images/t_reversal_mirror_1797300588087.jpg"
+const tTemporalGemImg = "/assets/images/t_temporal_gem_1797355481861.jpg"
+const tAetherCoreImg = "/assets/images/t_aether_core_1797355482669.jpg"
+const tSupremacyCrownImg = "/assets/images/t_supremacy_crown_1797355483625.jpg"
+const tVoidEyeImg = "/assets/images/t_void_eye_1797355481231.jpg"
+const tAutoultTImg = "/assets/images/t_autoult_t_1797355484501.jpg"
+const tAutoultDImg = "/assets/images/t_autoult_d_1797355485772.jpg"
+const tAutoultPImg = "/assets/images/t_autoult_p_1797355622260.jpg"
+const tPhoenixTImg = "/assets/images/t_phoenix_t_1797355622688.jpg"
+const tPhoenixDImg = "/assets/images/t_phoenix_d_1797355624851.jpg"
+const tPhoenixPImg = "/assets/images/t_phoenix_p_1797355624093.jpg"
+const wParadoxstaffImg = "/assets/images/w_paradoxstaff_1797355624542.jpg"
+const wStarforgeImg = "/assets/images/w_starforge_1797355626436.jpg"
+const wReflectionstaffImg = "/assets/images/w_reflectionstaff_1797355799979.jpg"
+const wGodslayerImg = "/assets/images/w_godslayer_1797355800044.jpg"
+const wSouldrainImg = "/assets/images/w_souldrain_1797355799624.jpg"
+const wChainlightningImg = "/assets/images/w_chainlightning_1797355798536.jpg"
+const wEchobladeImg = "/assets/images/w_echoblade_1797355800209.jpg"
+const wJudgmentImg = "/assets/images/w_judgment_1797355802543.jpg"
+const wRealityfractureImg = "/assets/images/w_realityfracture_1797355968798.jpg"
+const wTwinsoulImg = "/assets/images/w_twinsoul_1797355968873.jpg"
+const wWorldenderImg = "/assets/images/w_worldender_1797355969807.jpg"
+const wOmegaImg = "/assets/images/w_omega_1797355970522.jpg"
+const wFrenzybladeImg = "/assets/images/w_frenzyblade_1797355970903.jpg"
+const wDeathruneImg = "/assets/images/w_deathrune_1797355970841.jpg"
+const wBloodoathImg = "/assets/images/w_bloodoath_1797356193527.jpg"
+const wStormboltImg = "/assets/images/w_stormbolt_1797356194486.jpg"
+const wCursedgeImg = "/assets/images/w_cursedge_1797356193199.jpg"
+const wSouldrainTImg = "/assets/images/w_souldrain_t_1797356195528.jpg"
+const wDivinefrenzImg = "/assets/images/w_divinefrenz_1797356195147.jpg"
+const wTimewarpbladeImg = "/assets/images/w_timewarpblade_1797356197976.jpg"
+const wEchobladeDivineImg = "/assets/images/w_echoblade_divine_v3_1797357005027.jpg"
+const wDeathruneDivineImg = "/assets/images/w_deathrune_divine_1797356449526.jpg"
+const wBloodpactDivineImg = "/assets/images/w_bloodpact_divine_v3_1797357004888.jpg"
+const wPrimalfrenzyImg = "/assets/images/w_primalfrenzy_v3_1797357005114.jpg"
+const wPrimordialoathImg = "/assets/images/w_primordialoath_1797356451760.jpg"
+const wPrimalstormImg = "/assets/images/w_primalstorm_v3_1797357005144.jpg"
+const wDominionbladeImg = "/assets/images/w_dominionblade_v2_1797358093486.jpg"
+const wDeathpointImg = "/assets/images/w_deathpoint_v2_1797358093685.jpg"
+const wPiercingbowImg = "/assets/images/w_piercingbow_v2_1797358096432.jpg"
+const wSoulswapImg = "/assets/images/w_soulswap_v2_1797358096531.jpg"
+const wEarthpulseImg = "/assets/images/w_earthpulse_v2_1797358096517.jpg"
+const wGalaxystaffImg = "/assets/images/w_galaxystaff_v2_1797358097570.jpg"
+const wPainconverterImg = "/assets/images/w_painconverter_v2_1797359289725.jpg"
+const wPhantomcloneImg = "/assets/images/w_phantomclone_v2_1797359290799.jpg"
+const wTimereverseImg = "/assets/images/w_timereverse_v2_1797359289676.jpg"
+const wDelaybowImg = "/assets/images/w_delaybow_v2_1797359291821.jpg"
+const wGuardretributeImg = "/assets/images/w_guardretribute_v2_1797359292533.jpg"
+const wSymbiobladeImg = "/assets/images/w_symbioblade_v2_1797359292652.jpg"
+const wSpelleaterImg = "/assets/images/w_spelleater_1797359850359.jpg"
+const wLastbreathImg = "/assets/images/w_lastbreath_1797359850823.jpg"
+const wUltrachainImg = "/assets/images/w_ultrachain_1797359855992.jpg"
+const wHeartseekerImg = "/assets/images/w_heartseeker_1797359856644.jpg"
+const wLoopstaffImg = "/assets/images/w_loopstaff_1797359855905.jpg"
+const wShadowselfImg = "/assets/images/w_shadowself_1797359857471.jpg"
 const ITEM_CUSTOM_ART: Record<string, string> = {
-  art_shard: artShardImg.src,
-  art_coin: artCoinImg.src,
-  art_scroll: artScrollImg.src,
-  art_relic: artRelicImg.src,
-  art_godshard: artGodshardImg.src,
-  art_cosmicegg: artCosmiceggImg.src,
-  art_timecrystal: artTimecrystalImg.src,
-  art_soulflame: artSoulflameImg.src,
-  art_genesis: artGenesisImg.src,
-  p_minor: pMinorImg.src,
-  p_minor_mana: pMinorManaImg.src,
-  p_rage: pRageImg.src,
-  p_medium: pMediumImg.src,
-  p_major: pMajorImg.src,
-  p_haste: pHasteImg.src,
-  p_iron: pIronImg.src,
-  p_regen: pRegenImg.src,
-  p_shield: pShieldImg.src,
-  p_medium_mana: pMediumManaImg.src,
-  p_major_mana: pMajorManaImg.src,
-  p_elixir: pElixirImg.src,
-  p_godblood: pGodbloodImg.src,
-  p_luck_small: pLuckSmallImg.src,
-  p_luck_medium: pLuckMediumImg.src,
-  p_luck_large: pLuckLargeImg.src,
-  w_shortsword: wShortswordImg.src,
-  w_woodbow: wWoodbowImg.src,
-  w_appstaff: wAppstaffImg.src,
-  w_irondagger: wIrondaggerImg.src,
-  w_woodclub: wWoodclubImg.src,
-  w_bonewand: wBonewandImg.src,
-  w_bruteaxe: wBruteaxeImg.src,
-  w_channelwand: wChannelwandImg.src,
-  w_mirrordagger: wMirrordaggerImg.src,
-  w_guardsworn: wGuardswornImg.src,
-  w_steelblade: wSteelbladeImg.src,
-  w_arcanewand: wArcanewandImg.src,
-  w_huntbow: wHuntbowImg.src,
-  w_flameblade: wFlamebladeImg.src,
-  w_venomtooth: wVenomtoothImg.src,
-  w_thundermace: wThundermaceImg.src,
-  w_vitalbreaker: wVitalbreakerImg.src,
-  w_resonancebow: wResonancebowImg.src,
-  w_shardstaff: wShardstaffImg.src,
-  w_silentedge: wSilentedgeImg.src,
-  w_shieldchant: wShieldchantImg.src,
-  w_counterfist: wCounterfistImg.src,
-  w_dragonfang: wDragonfangImg.src,
-  w_voidstaff: wVoidstaffImg.src,
-  w_executioner: wExecutionerImg.src,
-  w_frostlance: wFrostlanceImg.src,
-  w_runehammer: wRunehammerImg.src,
-  w_warbounty: wWarbountyImg.src,
-  w_soulcapacitor: wSoulcapacitorImg.src,
-  w_veteranblade: wVeteranbladeImg.src,
-  w_twinblade: wTwinbladeImg.src,
-  w_heatblast: wHeatblastImg.src,
-  w_warlance: wWarlanceImg.src,
-  w_silentbow: wSilentbowImg.src,
-  w_sunblade: wSunbladeImg.src,
-  w_moonglaive: wMoonglaiveImg.src,
-  w_stormcaller: wStormcallerImg.src,
-  w_sunderaxe: wSunderaxeImg.src,
-  w_nullblade: wNullbladeImg.src,
-  w_vitalblade: wVitalbladeImg.src,
-  w_voidmirror: wVoidmirrorImg.src,
-  w_headhunter: wHeadhunterImg.src,
-  w_absorbhammer: wAbsorbhammerImg.src,
-  w_critstorm: wCritstormImg.src,
-  w_yinyang: wYinyangImg.src,
-  w_markerbow: wMarkerbowImg.src,
-  w_allywand: wAllywandImg.src,
-  w_godreaver: wGodreaverImg.src,
-  w_chaosrend: wChaosrendImg.src,
-  w_crescentblade: wCrescentbladeImg.src,
-  w_abyssal: wAbyssalImg.src,
-  w_voidabsorber: wVoidabsorberImg.src,
-  a_clothrobe: aClothrobeImg.src,
-  a_leather: aLeatherImg.src,
-  a_studded: aStuddedImg.src,
-  a_apprenticerobe: aApprenticerobeImg.src,
-  a_huntervest: aHuntervestImg.src,
-  a_chain: aChainImg.src,
-  a_silkrobe: aSilkrobeImg.src,
-  a_brigandine: aBrigandineImg.src,
-  a_thornmail: aThornmailImg.src,
-  a_plate: aPlateImg.src,
-  a_arcanevest: aArcanevestImg.src,
-  a_phoenixmail: aPhoenixmailImg.src,
-  a_obsidianplate: aObsidianplateImg.src,
-  a_dragonscale: aDragonscaleImg.src,
-  a_eternalbastion: aEternalbastionImg.src,
-  a_thornedaegis: aThornedaegisImg.src,
-  a_ironfortress: aIronfortressImg.src,
-  a_voidplate: aVoidplateImg.src,
-  a_dawnward: aDawnwardImg.src,
-  a_mirrorplate: aMirrorplateImg.src,
-  a_soulshield: aSoulshieldImg.src,
-  a_vengeful: aVengefulImg.src,
-  a_chronoplate: aChronoplateImg.src,
-  a_celestial: aCelestialImg.src,
-  a_phantom_wrap: aPhantomWrapImg.src,
-  a_soulweave: aSoulweaveImg.src,
-  a_prismatic: aPrismaticImg.src,
-  a_ironwrath: aIronwrathImg.src,
-  a_lifeanchor: aLifeanchorImg.src,
-  a_fortress: aFortressImg.src,
-  a_soulbond: aSoulbondImg.src,
-  t_amulet: tAmuletImg.src,
-  t_copperring: tCopperringImg.src,
-  t_ironpendant: tIronpendantImg.src,
-  t_silverearring: tSilverearringImg.src,
-  a_nullplate: aNullplateImg.src,
-  t_runicstone: tRunicstoneImg.src,
-  t_focusring: tFocusringImg.src,
-  t_bloodband: tBloodbandImg.src,
-  t_swiftband: tSwiftbandImg.src,
-  t_warpendant: tWarpendantImg.src,
-  t_swiftcloak: tSwiftcloakImg.src,
-  t_manaprism: tManaprismImg.src,
-  t_bloodgem: tBloodgemImg.src,
-  t_guardianbrooch: tGuardianbroochImg.src,
-  t_phoenixfeather: tPhoenixfeatherImg.src,
-  t_dragoneye: tDragoneyeImg.src,
-  t_stormcrown: tStormcrownImg.src,
-  t_windmark: tWindmarkImg.src,
-  t_voidcrown: tVoidcrownImg.src,
-  t_souljewel: tSouljewelImg.src,
-  t_dualcore: tDualcoreImg.src,
-  t_eyeofcosmos: tEyeofcosmosImg.src,
-  t_slayer_seal: tSlayerSealImg.src,
-  t_void_prism: tVoidPrismImg.src,
-  t_ghost_trophy: tGhostTrophyImg.src,
-  t_mirror_amulet: tMirrorAmuletImg.src,
-  t_pantheon_mark: tPantheonMarkImg.src,
-  t_reversal_mirror: tReversalMirrorImg.src,
-  t_temporal_gem: tTemporalGemImg.src,
-  t_aether_core: tAetherCoreImg.src,
-  t_supremacy_crown: tSupremacyCrownImg.src,
-  t_void_eye: tVoidEyeImg.src,
-  t_autoult_t: tAutoultTImg.src,
-  t_autoult_d: tAutoultDImg.src,
-  t_autoult_p: tAutoultPImg.src,
-  t_phoenix_t: tPhoenixTImg.src,
-  t_phoenix_d: tPhoenixDImg.src,
-  t_phoenix_p: tPhoenixPImg.src,
-  w_paradoxstaff: wParadoxstaffImg.src,
-  w_starforge: wStarforgeImg.src,
-  w_reflectionstaff: wReflectionstaffImg.src,
-  w_godslayer: wGodslayerImg.src,
-  w_souldrain: wSouldrainImg.src,
-  w_chainlightning: wChainlightningImg.src,
-  w_echoblade: wEchobladeImg.src,
-  w_judgment: wJudgmentImg.src,
-  w_realityfracture: wRealityfractureImg.src,
-  w_twinsoul: wTwinsoulImg.src,
-  w_worldender: wWorldenderImg.src,
-  w_omega: wOmegaImg.src,
-  w_frenzyblade: wFrenzybladeImg.src,
-  w_deathrune: wDeathruneImg.src,
-  w_bloodoath: wBloodoathImg.src,
-  w_stormbolt: wStormboltImg.src,
-  w_cursedge: wCursedgeImg.src,
-  w_souldrain_t: wSouldrainTImg.src,
-  w_divinefrenz: wDivinefrenzImg.src,
-  w_timewarpblade: wTimewarpbladeImg.src,
-  w_echoblade_divine: wEchobladeDivineImg.src,
-  w_deathrune_divine: wDeathruneDivineImg.src,
-  w_bloodpact_divine: wBloodpactDivineImg.src,
-  w_primalfrenzy: wPrimalfrenzyImg.src,
-  w_primordialoath: wPrimordialoathImg.src,
-  w_primalstorm: wPrimalstormImg.src,
-  w_dominionblade: wDominionbladeImg.src,
-  w_deathpoint: wDeathpointImg.src,
-  w_piercingbow: wPiercingbowImg.src,
-  w_soulswap: wSoulswapImg.src,
-  w_earthpulse: wEarthpulseImg.src,
-  w_galaxystaff: wGalaxystaffImg.src,
-  w_painconverter: wPainconverterImg.src,
-  w_phantomclone: wPhantomcloneImg.src,
-  w_timereverse: wTimereverseImg.src,
-  w_delaybow: wDelaybowImg.src,
-  w_guardretribute: wGuardretributeImg.src,
-  w_symbioblade: wSymbiobladeImg.src,
-  w_spelleater: wSpelleaterImg.src,
-  w_lastbreath: wLastbreathImg.src,
-  w_ultrachain: wUltrachainImg.src,
-  w_heartseeker: wHeartseekerImg.src,
-  w_loopstaff: wLoopstaffImg.src,
-  w_shadowself: wShadowselfImg.src,
+  art_shard: artShardImg,
+  art_coin: artCoinImg,
+  art_scroll: artScrollImg,
+  art_relic: artRelicImg,
+  art_godshard: artGodshardImg,
+  art_cosmicegg: artCosmiceggImg,
+  art_timecrystal: artTimecrystalImg,
+  art_soulflame: artSoulflameImg,
+  art_genesis: artGenesisImg,
+  p_minor: pMinorImg,
+  p_minor_mana: pMinorManaImg,
+  p_rage: pRageImg,
+  p_medium: pMediumImg,
+  p_major: pMajorImg,
+  p_haste: pHasteImg,
+  p_iron: pIronImg,
+  p_regen: pRegenImg,
+  p_shield: pShieldImg,
+  p_medium_mana: pMediumManaImg,
+  p_major_mana: pMajorManaImg,
+  p_elixir: pElixirImg,
+  p_godblood: pGodbloodImg,
+  p_luck_small: pLuckSmallImg,
+  p_luck_medium: pLuckMediumImg,
+  p_luck_large: pLuckLargeImg,
+  w_shortsword: wShortswordImg,
+  w_woodbow: wWoodbowImg,
+  w_appstaff: wAppstaffImg,
+  w_irondagger: wIrondaggerImg,
+  w_woodclub: wWoodclubImg,
+  w_bonewand: wBonewandImg,
+  w_bruteaxe: wBruteaxeImg,
+  w_channelwand: wChannelwandImg,
+  w_mirrordagger: wMirrordaggerImg,
+  w_guardsworn: wGuardswornImg,
+  w_steelblade: wSteelbladeImg,
+  w_arcanewand: wArcanewandImg,
+  w_huntbow: wHuntbowImg,
+  w_flameblade: wFlamebladeImg,
+  w_venomtooth: wVenomtoothImg,
+  w_thundermace: wThundermaceImg,
+  w_vitalbreaker: wVitalbreakerImg,
+  w_resonancebow: wResonancebowImg,
+  w_shardstaff: wShardstaffImg,
+  w_silentedge: wSilentedgeImg,
+  w_shieldchant: wShieldchantImg,
+  w_counterfist: wCounterfistImg,
+  w_dragonfang: wDragonfangImg,
+  w_voidstaff: wVoidstaffImg,
+  w_executioner: wExecutionerImg,
+  w_frostlance: wFrostlanceImg,
+  w_runehammer: wRunehammerImg,
+  w_warbounty: wWarbountyImg,
+  w_soulcapacitor: wSoulcapacitorImg,
+  w_veteranblade: wVeteranbladeImg,
+  w_twinblade: wTwinbladeImg,
+  w_heatblast: wHeatblastImg,
+  w_warlance: wWarlanceImg,
+  w_silentbow: wSilentbowImg,
+  w_sunblade: wSunbladeImg,
+  w_moonglaive: wMoonglaiveImg,
+  w_stormcaller: wStormcallerImg,
+  w_sunderaxe: wSunderaxeImg,
+  w_nullblade: wNullbladeImg,
+  w_vitalblade: wVitalbladeImg,
+  w_voidmirror: wVoidmirrorImg,
+  w_headhunter: wHeadhunterImg,
+  w_absorbhammer: wAbsorbhammerImg,
+  w_critstorm: wCritstormImg,
+  w_yinyang: wYinyangImg,
+  w_markerbow: wMarkerbowImg,
+  w_allywand: wAllywandImg,
+  w_godreaver: wGodreaverImg,
+  w_chaosrend: wChaosrendImg,
+  w_crescentblade: wCrescentbladeImg,
+  w_abyssal: wAbyssalImg,
+  w_voidabsorber: wVoidabsorberImg,
+  a_clothrobe: aClothrobeImg,
+  a_leather: aLeatherImg,
+  a_studded: aStuddedImg,
+  a_apprenticerobe: aApprenticerobeImg,
+  a_huntervest: aHuntervestImg,
+  a_chain: aChainImg,
+  a_silkrobe: aSilkrobeImg,
+  a_brigandine: aBrigandineImg,
+  a_thornmail: aThornmailImg,
+  a_plate: aPlateImg,
+  a_arcanevest: aArcanevestImg,
+  a_phoenixmail: aPhoenixmailImg,
+  a_obsidianplate: aObsidianplateImg,
+  a_dragonscale: aDragonscaleImg,
+  a_eternalbastion: aEternalbastionImg,
+  a_thornedaegis: aThornedaegisImg,
+  a_ironfortress: aIronfortressImg,
+  a_voidplate: aVoidplateImg,
+  a_dawnward: aDawnwardImg,
+  a_mirrorplate: aMirrorplateImg,
+  a_soulshield: aSoulshieldImg,
+  a_vengeful: aVengefulImg,
+  a_chronoplate: aChronoplateImg,
+  a_celestial: aCelestialImg,
+  a_phantom_wrap: aPhantomWrapImg,
+  a_soulweave: aSoulweaveImg,
+  a_prismatic: aPrismaticImg,
+  a_ironwrath: aIronwrathImg,
+  a_lifeanchor: aLifeanchorImg,
+  a_fortress: aFortressImg,
+  a_soulbond: aSoulbondImg,
+  t_amulet: tAmuletImg,
+  t_copperring: tCopperringImg,
+  t_ironpendant: tIronpendantImg,
+  t_silverearring: tSilverearringImg,
+  a_nullplate: aNullplateImg,
+  t_runicstone: tRunicstoneImg,
+  t_focusring: tFocusringImg,
+  t_bloodband: tBloodbandImg,
+  t_swiftband: tSwiftbandImg,
+  t_warpendant: tWarpendantImg,
+  t_swiftcloak: tSwiftcloakImg,
+  t_manaprism: tManaprismImg,
+  t_bloodgem: tBloodgemImg,
+  t_guardianbrooch: tGuardianbroochImg,
+  t_phoenixfeather: tPhoenixfeatherImg,
+  t_dragoneye: tDragoneyeImg,
+  t_stormcrown: tStormcrownImg,
+  t_windmark: tWindmarkImg,
+  t_voidcrown: tVoidcrownImg,
+  t_souljewel: tSouljewelImg,
+  t_dualcore: tDualcoreImg,
+  t_eyeofcosmos: tEyeofcosmosImg,
+  t_slayer_seal: tSlayerSealImg,
+  t_void_prism: tVoidPrismImg,
+  t_ghost_trophy: tGhostTrophyImg,
+  t_mirror_amulet: tMirrorAmuletImg,
+  t_pantheon_mark: tPantheonMarkImg,
+  t_reversal_mirror: tReversalMirrorImg,
+  t_temporal_gem: tTemporalGemImg,
+  t_aether_core: tAetherCoreImg,
+  t_supremacy_crown: tSupremacyCrownImg,
+  t_void_eye: tVoidEyeImg,
+  t_autoult_t: tAutoultTImg,
+  t_autoult_d: tAutoultDImg,
+  t_autoult_p: tAutoultPImg,
+  t_phoenix_t: tPhoenixTImg,
+  t_phoenix_d: tPhoenixDImg,
+  t_phoenix_p: tPhoenixPImg,
+  w_paradoxstaff: wParadoxstaffImg,
+  w_starforge: wStarforgeImg,
+  w_reflectionstaff: wReflectionstaffImg,
+  w_godslayer: wGodslayerImg,
+  w_souldrain: wSouldrainImg,
+  w_chainlightning: wChainlightningImg,
+  w_echoblade: wEchobladeImg,
+  w_judgment: wJudgmentImg,
+  w_realityfracture: wRealityfractureImg,
+  w_twinsoul: wTwinsoulImg,
+  w_worldender: wWorldenderImg,
+  w_omega: wOmegaImg,
+  w_frenzyblade: wFrenzybladeImg,
+  w_deathrune: wDeathruneImg,
+  w_bloodoath: wBloodoathImg,
+  w_stormbolt: wStormboltImg,
+  w_cursedge: wCursedgeImg,
+  w_souldrain_t: wSouldrainTImg,
+  w_divinefrenz: wDivinefrenzImg,
+  w_timewarpblade: wTimewarpbladeImg,
+  w_echoblade_divine: wEchobladeDivineImg,
+  w_deathrune_divine: wDeathruneDivineImg,
+  w_bloodpact_divine: wBloodpactDivineImg,
+  w_primalfrenzy: wPrimalfrenzyImg,
+  w_primordialoath: wPrimordialoathImg,
+  w_primalstorm: wPrimalstormImg,
+  w_dominionblade: wDominionbladeImg,
+  w_deathpoint: wDeathpointImg,
+  w_piercingbow: wPiercingbowImg,
+  w_soulswap: wSoulswapImg,
+  w_earthpulse: wEarthpulseImg,
+  w_galaxystaff: wGalaxystaffImg,
+  w_painconverter: wPainconverterImg,
+  w_phantomclone: wPhantomcloneImg,
+  w_timereverse: wTimereverseImg,
+  w_delaybow: wDelaybowImg,
+  w_guardretribute: wGuardretributeImg,
+  w_symbioblade: wSymbiobladeImg,
+  w_spelleater: wSpelleaterImg,
+  w_lastbreath: wLastbreathImg,
+  w_ultrachain: wUltrachainImg,
+  w_heartseeker: wHeartseekerImg,
+  w_loopstaff: wLoopstaffImg,
+  w_shadowself: wShadowselfImg,
 }
 
 // ============================================================
@@ -1067,24 +1066,30 @@ export function ItemArtwork({
         className,
       )}
     >
-      {customArtSrc ? (
-        <>
-          <img
-            src={customArtSrc}
-            alt={item.name}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
-          />
-          <svg
-            viewBox="0 0 64 64"
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 w-full h-full"
-          >
-            {size !== "xs" && renderPassiveBadgeOverlay(item.passive)}
-            <path d="M3 10 V3 H10 M54 3 H61 V10 M61 54 V61 H54 M10 61 H3 V54" fill="none" stroke={frame.corner} strokeWidth="1.4" opacity="0.65" />
-          </svg>
-        </>
-      ) : (
+      {customArtSrc ? (() => {
+        const passiveBadge = size !== "xs" ? renderPassiveBadgeOverlay(item.passive) : null
+        return (
+          <>
+            <img decoding="async" loading="lazy"
+              width={64}
+              height={64}
+              src={customArtSrc}
+              alt={item.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+            />
+            {passiveBadge && (
+              <svg
+                viewBox="0 0 64 64"
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 w-full h-full"
+              >
+                {passiveBadge}
+              </svg>
+            )}
+          </>
+        )
+      })() : (
         <svg
           viewBox="0 0 64 64"
           aria-label={item.name}

@@ -600,7 +600,7 @@ export function AstrolabeMapView({
 
       {/* Top-Left Active / Hovered Quick Strip */}
       {activeNode && (
-        <div className="absolute top-2.5 left-2.5 z-20 rounded-xl border border-[#c79a4b]/45 bg-[#121523]/92 px-3 py-2 backdrop-blur-sm max-w-[270px] space-y-1">
+        <div className="absolute top-2.5 left-2.5 z-20 rounded-xl border border-[#c79a4b]/45 bg-[#121523]/96 px-3 py-2 max-w-[270px] space-y-1">
           <div className="flex items-center gap-1.5">
             <span
               className="size-2 rounded-xs shrink-0"

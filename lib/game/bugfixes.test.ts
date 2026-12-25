@@ -186,7 +186,8 @@ test("lifeLink splits damage to 30% target + 70% protector (100% total, never 13
 })
 
 test("Ksan Phản Uy (__phanuy_) reduces outgoing damage and Khiên Thánh does not double-damage ksan.hp", () => {
-  const ksanHero = Object.values(HEROES_BY_ID).find((h) => h.id === "ksan") ?? Object.values(HEROES_BY_ID)[0]
+  const ksanHero = HEROES_BY_ID["h_ksan"]
+  assert.ok(ksanHero, "Expected Ksan hero (h_ksan) to exist in HEROES_BY_ID")
   const attackerNormal = makeUnit({ uid: "a_norm", side: "enemy", stats: { hp: 1000, atk: 300, mag: 0, def: 0, res: 0, spd: 100, crit: 0, critDmg: 100, acc: 100, eva: 0, lifesteal: 0 } })
   const dummy1 = makeUnit({ uid: "d1", side: "player", hp: 5000, hpMax: 5000 })
   const state1 = makeCombatState([attackerNormal, dummy1])
@@ -205,27 +206,25 @@ test("Ksan Phản Uy (__phanuy_) reduces outgoing damage and Khiên Thánh does 
   const debuffedDmg = 5000 - dummy2.hp
   assert.ok(debuffedDmg < normalDmg * 0.65, `Expected __phanuy_ 50% atkDown to reduce damage significantly (normal=${normalDmg}, debuffed=${debuffedDmg})`)
 
-  if (ksanHero.id === "ksan") {
-    const ksanUnit = ownedToUnit(
-      { uid: "k1", templateId: "ksan", level: 10, xp: 0, heroSkillPoints: 0, skillLevels: [1, 1, 1], equipment: {}, equipmentInvUid: {} },
-      "player",
-    )
-    ksanUnit.hp = ksanUnit.hpMax
-    ksanUnit.statuses.push({ id: "ks", name: "Khiên Thánh", kind: "shield", value: 1.0, turns: 3 })
-    const ally = makeUnit({
-      uid: "al1",
-      side: "player",
-      hp: 1000,
-      hpMax: 1000,
-      statuses: [{ id: "kr", name: "__ksan_redirect", kind: "__tracker", value: 1, turns: 3 }],
-    })
-    const enemy = makeUnit({ uid: "en1", side: "enemy", stats: { hp: 1000, atk: 200, mag: 0, def: 0, res: 0, spd: 100, crit: 0, critDmg: 100, acc: 100, eva: 0, lifesteal: 0 } })
-    const ksanHpBefore = ksanUnit.hp
-    const state3 = makeCombatState([enemy, ally, ksanUnit])
-    performBasicAttack(state3, enemy, ally)
-    assert.equal(ksanUnit.hp, ksanHpBefore, "Ksan's HP must not be damaged when Khiên Thánh absorbs the hit")
-    assert.equal(ally.hp, 1000, "Redirected ally HP must remain intact")
-  }
+  const ksanUnit = ownedToUnit(
+    { uid: "k1", templateId: "h_ksan", level: 10, xp: 0, heroSkillPoints: 0, skillLevels: [1, 1, 1], equipment: {}, equipmentInvUid: {} },
+    "player",
+  )
+  ksanUnit.hp = ksanUnit.hpMax
+  ksanUnit.statuses.push({ id: "ks", name: "Khiên Thánh", kind: "shield", value: 1.0, turns: 3 })
+  const ally = makeUnit({
+    uid: "al1",
+    side: "player",
+    hp: 1000,
+    hpMax: 1000,
+    statuses: [{ id: "kr", name: "__ksan_redirect", kind: "__tracker", value: 1, turns: 3 }],
+  })
+  const enemy = makeUnit({ uid: "en1", side: "enemy", stats: { hp: 1000, atk: 200, mag: 0, def: 0, res: 0, spd: 100, crit: 0, critDmg: 100, acc: 100, eva: 0, lifesteal: 0 } })
+  const ksanHpBefore = ksanUnit.hp
+  const state3 = makeCombatState([enemy, ally, ksanUnit])
+  performBasicAttack(state3, enemy, ally)
+  assert.equal(ksanUnit.hp, ksanHpBefore, "Ksan's HP must not be damaged when Khiên Thánh absorbs the hit")
+  assert.equal(ally.hp, 1000, "Redirected ally HP must remain intact")
 })
 
 test("Lifesteal is capped at 75% and dead units do not trigger thorns", () => {

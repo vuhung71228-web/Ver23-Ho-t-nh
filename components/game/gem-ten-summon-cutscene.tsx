@@ -12,20 +12,18 @@ import {
   type GemSingleHeroResult,
 } from "@/components/game/gem-single-summon-cutscene"
 
-import entranceSanctuaryImg from "@/src/assets/images/summon_v3_entrance.webp"
-import wideSanctuaryImg from "@/src/assets/images/summon_v3_wide.webp"
-import midNaveImg from "@/src/assets/images/summon_v3_mid.webp"
-import stainedGlassCloseupImg from "@/src/assets/images/summon_v3_closeup.webp"
-import archOuterImg from "@/src/assets/images/summon_v3_arch_outer.webp"
-import archInnerImg from "@/src/assets/images/summon_v3_arch_inner.webp"
-import flightWispsImg from "@/src/assets/images/summon_v3_wisps.webp"
-
-import cardBackImg from "@/src/assets/images/summon_v5_card_back.webp"
-import cardFrontImg from "@/src/assets/images/summon_v5_card_front.webp"
-import portalSealImg from "@/src/assets/images/summon_v5_seal.webp"
-import energySwirlImg from "@/src/assets/images/summon_v5_swirl.webp"
-import crystalBurstImg from "@/src/assets/images/summon_v5_burst.webp"
-
+const entranceSanctuaryImg = "/assets/images/summon_v3_entrance.webp"
+const wideSanctuaryImg = "/assets/images/summon_v3_wide.webp"
+const midNaveImg = "/assets/images/summon_v3_mid.webp"
+const stainedGlassCloseupImg = "/assets/images/summon_v3_closeup.webp"
+const archOuterImg = "/assets/images/summon_v3_arch_outer.webp"
+const archInnerImg = "/assets/images/summon_v3_arch_inner.webp"
+const flightWispsImg = "/assets/images/summon_v3_wisps.webp"
+const cardBackImg = "/assets/images/summon_v5_card_back.webp"
+const cardFrontImg = "/assets/images/summon_v5_card_front.webp"
+const portalSealImg = "/assets/images/summon_v5_seal.webp"
+const energySwirlImg = "/assets/images/summon_v5_swirl.webp"
+const crystalBurstImg = "/assets/images/summon_v5_burst.webp"
 type CutsceneAct =
   | "entrance"
   | "flight"
@@ -958,13 +956,13 @@ export function GemTenCathedralReveal({
     >
       {/* Portrait ambient extension */}
       {!closeupErr && (
-        <img
-          src={stainedGlassCloseupImg.src}
+        <img decoding="async"
+          src={stainedGlassCloseupImg}
           alt=""
           aria-hidden
           draggable={false}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-35 blur-2xl scale-110 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-30 scale-105 pointer-events-none"
         />
       )}
 
@@ -978,9 +976,9 @@ export function GemTenCathedralReveal({
           />
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={entranceRef}
-              src={entranceSanctuaryImg.src}
+              src={entranceSanctuaryImg}
               alt="Đại sảnh thánh điện"
               draggable={false}
               referrerPolicy="no-referrer"
@@ -991,9 +989,9 @@ export function GemTenCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={wideRef}
-              src={wideSanctuaryImg.src}
+              src={wideSanctuaryImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -1004,9 +1002,9 @@ export function GemTenCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={midRef}
-              src={midNaveImg.src}
+              src={midNaveImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -1017,9 +1015,9 @@ export function GemTenCathedralReveal({
           )}
 
           {!closeupErr && (
-            <img
+            <img decoding="async"
               ref={closeupRef}
-              src={stainedGlassCloseupImg.src}
+              src={stainedGlassCloseupImg}
               alt="Cửa sổ kính màu đa sắc với hai người phụ nữ"
               draggable={false}
               referrerPolicy="no-referrer"
@@ -1030,9 +1028,9 @@ export function GemTenCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={archOuterRef}
-              src={archOuterImg.src}
+              src={archOuterImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -1043,9 +1041,9 @@ export function GemTenCathedralReveal({
           )}
 
           {!wideErr && (
-            <img
+            <img decoding="async"
               ref={archInnerRef}
-              src={archInnerImg.src}
+              src={archInnerImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -1059,23 +1057,19 @@ export function GemTenCathedralReveal({
             <div
               ref={blurVeilRef}
               aria-hidden
-              className="cath-peripheral-blur-mask absolute inset-0 pointer-events-none will-change-transform"
-              style={{ opacity: 0 }}
-            >
-              <img
-                src={wideSanctuaryImg.src}
-                alt=""
-                draggable={false}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center blur-md brightness-110 scale-110"
-              />
-            </div>
+              className="absolute inset-0 pointer-events-none will-change-transform"
+              style={{
+                opacity: 0,
+                background:
+                  "radial-gradient(ellipse 68% 68% at 50% 52%, transparent 32%, rgba(255,235,190,0.16) 72%, rgba(16,24,42,0.52) 100%)",
+              }}
+            />
           )}
 
           {!skipped && (
-            <img
+            <img decoding="async"
               ref={wispsRef}
-              src={flightWispsImg.src}
+              src={flightWispsImg}
               alt=""
               aria-hidden
               draggable={false}
@@ -1184,9 +1178,9 @@ export function GemTenCathedralReveal({
               opacity: skipped ? (hasHighRarity ? 0.30 : 0.20) : 0,
             }}
           >
-            <img
+            <img decoding="async"
               ref={outerRingImgRef}
-              src={portalSealImg.src}
+              src={portalSealImg}
               alt=""
               draggable={false}
               referrerPolicy="no-referrer"
@@ -1206,9 +1200,9 @@ export function GemTenCathedralReveal({
               opacity: skipped ? (hasHighRarity ? 0.62 : 0.45) : 0,
             }}
           >
-            <img
+            <img decoding="async"
               ref={sealImgRef}
-              src={portalSealImg.src}
+              src={portalSealImg}
               alt=""
               draggable={false}
               referrerPolicy="no-referrer"
@@ -1229,9 +1223,9 @@ export function GemTenCathedralReveal({
                 opacity: 0,
               }}
             >
-              <img
+              <img decoding="async"
                 ref={swirlImgRef}
-                src={energySwirlImg.src}
+                src={energySwirlImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1287,8 +1281,8 @@ export function GemTenCathedralReveal({
                 opacity: 0,
               }}
             >
-              <img
-                src={crystalBurstImg.src}
+              <img decoding="async"
+                src={crystalBurstImg}
                 alt=""
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1324,8 +1318,8 @@ export function GemTenCathedralReveal({
                     }}
                   >
                     {!backErr ? (
-                      <img
-                        src={cardBackImg.src}
+                      <img decoding="async"
+                        src={cardBackImg}
                         alt=""
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -1400,8 +1394,8 @@ export function GemTenCathedralReveal({
                         opacity: 0,
                       }}
                     >
-                      <img
-                        src={crystalBurstImg.src}
+                      <img decoding="async"
+                        src={crystalBurstImg}
                         alt=""
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -1457,12 +1451,12 @@ export function GemTenCathedralReveal({
                     <div
                       className="cath-card-face"
                       style={{
-                        filter: "drop-shadow(0 12px 24px rgba(0,0,0,0.82))",
+                        boxShadow: "0 12px 24px rgba(0,0,0,0.82)",
                       }}
                     >
                       {!backErr ? (
-                        <img
-                          src={cardBackImg.src}
+                        <img decoding="async"
+                          src={cardBackImg}
                           alt="Mặt sau lá bài triệu hồi"
                           draggable={false}
                           referrerPolicy="no-referrer"
@@ -1480,16 +1474,16 @@ export function GemTenCathedralReveal({
                     <div
                       className="cath-card-face cath-card-face--front"
                       style={{
-                        filter: isHigh
-                          ? `drop-shadow(0 14px 28px rgba(0,0,0,0.88)) drop-shadow(0 0 22px ${rHex}66)`
+                        boxShadow: isHigh
+                          ? `0 14px 28px rgba(0,0,0,0.88), 0 0 22px ${rHex}66`
                           : isDramatic
-                          ? `drop-shadow(0 12px 24px rgba(0,0,0,0.85)) drop-shadow(0 0 14px ${rHex}44)`
-                          : "drop-shadow(0 10px 20px rgba(0,0,0,0.82))",
+                          ? `0 12px 24px rgba(0,0,0,0.85), 0 0 14px ${rHex}44`
+                          : "0 10px 20px rgba(0,0,0,0.82)",
                       }}
                     >
                       {!frontErr ? (
-                        <img
-                          src={cardFrontImg.src}
+                        <img decoding="async"
+                          src={cardFrontImg}
                           alt=""
                           aria-hidden
                           draggable={false}
@@ -1579,7 +1573,7 @@ export function GemTenCathedralReveal({
                           >
                             <div className="w-full h-full rounded-full overflow-hidden bg-[#101726] flex items-center justify-center">
                               {card.avatarSrc && !avatarErrs[i] ? (
-                                <img
+                                <img decoding="async"
                                   src={card.avatarSrc}
                                   alt={card.name}
                                   draggable={false}
@@ -1608,7 +1602,7 @@ export function GemTenCathedralReveal({
                           >
                             {RARITY_LABEL[card.rarity]}
                           </p>
-                          <h2 className="font-fantasy text-[9px] sm:text-[11px] font-bold tracking-[0.01em] text-[#f9f5eb] leading-[1.15] line-clamp-2 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                          <h2 className="font-fantasy text-[9px] sm:text-[11px] font-bold tracking-[0.01em] text-[#f9f5eb] leading-[1.15] line-clamp-2 [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]">
                             {card.name}
                           </h2>
                         </div>
@@ -1630,7 +1624,7 @@ export function GemTenCathedralReveal({
             e.stopPropagation()
             handleSkipToReveal()
           }}
-          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#e3cfa2]/35 bg-[#0a0f1c]/75 backdrop-blur-md px-4 py-2 text-xs font-medium tracking-wide text-[#f4ebd4] hover:bg-[#161f33]/90 transition-colors cursor-pointer min-h-[40px]"
+          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#e3cfa2]/35 bg-[#0a0f1c]/92 px-4 py-2 text-xs font-medium tracking-wide text-[#f4ebd4] hover:bg-[#161f33] transition-colors cursor-pointer min-h-[40px]"
         >
           <FastForward className="size-3.5" />
           Bỏ Qua
@@ -1645,7 +1639,7 @@ export function GemTenCathedralReveal({
             animation: skipped ? undefined : "kf-cath-cta-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards",
           }}
         >
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[#e3cfa2]/25 bg-[#0a0f1c]/78 backdrop-blur-md px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-[#e3cfa2]/25 bg-[#0a0f1c]/92 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
             {raritySummary.map((entry, idx) => (
               <span key={entry.rarity} className="inline-flex items-center gap-1.5 text-[11px] font-medium">
                 {idx > 0 && <span aria-hidden className="text-[#e3cfa2]/30 mr-1.5">•</span>}

@@ -1,5 +1,213 @@
 import type { RenderUltContext } from "./ult-cutscene-renderer"
-import { resolveUltFreezeStyle, type UltCutsceneKind } from "./ult-cutscenes"
+import { resolveUltFreezeStyle, type UltCutsceneKind, type UltFreezeStyle } from "./ult-cutscenes"
+
+export const CHARGE_SPRITE_SHEETS: Record<UltFreezeStyle, string> = {
+  crimson: "/vfx/charge-sheets/charge_crimson.webp",
+  solar: "/vfx/charge-sheets/charge_solar.webp",
+  celestial: "/vfx/charge-sheets/charge_celestial.webp",
+  thunder: "/vfx/charge-sheets/charge_thunder.webp",
+  glacial: "/vfx/charge-sheets/charge_glacial.webp",
+  nature: "/vfx/charge-sheets/charge_nature.webp",
+  void: "/vfx/charge-sheets/charge_void.webp",
+  cyber: "/vfx/charge-sheets/charge_cyber.webp",
+}
+
+const chargeSpriteCache = new Map<UltFreezeStyle, { img: HTMLImageElement; ready: boolean; failed: boolean }>()
+
+export function preloadAllChargeSpriteSheets(): void {
+  if (typeof window === "undefined") return
+  for (const style of Object.keys(CHARGE_SPRITE_SHEETS) as UltFreezeStyle[]) {
+    if (chargeSpriteCache.has(style)) continue
+    const img = new Image()
+    img.decoding = "async"
+    const entry = { img, ready: false, failed: false }
+    img.onload = () => {
+      entry.ready = true
+    }
+    img.onerror = () => {
+      entry.failed = true
+    }
+    img.src = CHARGE_SPRITE_SHEETS[style]
+    chargeSpriteCache.set(style, entry)
+  }
+}
+
+export interface HeroChargeSheetSpec {
+  src: string
+  cols: number
+  rows: number
+  totalFrames: number
+  /** Normalized inner hollow card rectangle inside a single cell (0..1) so aura hugs the real card border with zero drift */
+  innerWFrac: number
+  innerHFrac: number
+  innerCxFrac: number
+  innerCyFrac: number
+  /** Extra outward breathing ratio so hero nameplate stays crisp inside the glowing frame */
+  pad?: number
+  /** Climax aura frame range (inclusive) ping-ponged at native FPS during extended charge-ups */
+  peakStart?: number
+  peakEnd?: number
+  /** Native playback duration per painted frame in ms (prevents frame-stretching lag) */
+  nativeFrameMs?: number
+}
+
+export const HERO_CHARGE_SHEETS: Record<string, HeroChargeSheetSpec> = {
+  h_borin: {
+    src: "/vfx/charge-sheets/hero_h_borin.webp",
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
+    innerWFrac: 254 / 360,
+    innerHFrac: 171 / 240,
+    innerCxFrac: 178 / 360,
+    innerCyFrac: 119.5 / 240,
+    pad: 1.07,
+    peakStart: 8,
+    peakEnd: 11,
+    nativeFrameMs: 38,
+  },
+  h_lyrra: {
+    src: "/vfx/charge-sheets/hero_h_lyrra.webp",
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
+    innerWFrac: 268 / 360,
+    innerHFrac: 161 / 240,
+    innerCxFrac: 178 / 360,
+    innerCyFrac: 118.5 / 240,
+    pad: 1.10,
+    peakStart: 8,
+    peakEnd: 11,
+    nativeFrameMs: 38,
+  },
+  h_grom: {
+    src: "/vfx/charge-sheets/hero_h_grom.webp",
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
+    innerWFrac: 260 / 360,
+    innerHFrac: 128 / 240,
+    innerCxFrac: 179 / 360,
+    innerCyFrac: 119 / 240,
+    pad: 1.08,
+    peakStart: 8,
+    peakEnd: 11,
+    nativeFrameMs: 38,
+  },
+}
+
+/**
+ * Resolves the painted charge-up frame index so build-up and release always play at native FPS
+ * while extended charge-up holds smoothly ping-pong the climax aura frames (zero lag / frame-stretching).
+ */
+export function resolveHeroChargeFrame(
+  gp: number,
+  spec: Pick<HeroChargeSheetSpec, "totalFrames" | "peakStart" | "peakEnd" | "nativeFrameMs">,
+  elapsedChargeMs?: number,
+  totalChargeMs?: number,
+): number {
+  const totalFrames = Math.max(1, spec.totalFrames)
+  const clampedGp = Math.min(1, Math.max(0, gp))
+  const linearIdx = Math.min(totalFrames - 1, Math.floor(clampedGp * totalFrames))
+
+  if (
+    spec.peakStart === undefined ||
+    spec.peakEnd === undefined ||
+    spec.peakEnd <= spec.peakStart ||
+    totalChargeMs === undefined ||
+    totalChargeMs <= 0
+  ) {
+    return linearIdx
+  }
+
+  const frameMs = Math.max(20, spec.nativeFrameMs ?? 38)
+  const peakStart = Math.max(0, Math.min(totalFrames - 1, spec.peakStart))
+  const peakEnd = Math.max(peakStart + 1, Math.min(totalFrames - 1, spec.peakEnd))
+  const buildCount = peakStart
+  const releaseCount = Math.max(0, totalFrames - 1 - peakEnd)
+  const buildMs = buildCount * frameMs
+  const releaseMs = releaseCount * frameMs
+  const onePassMinMs = buildMs + releaseMs + (peakEnd - peakStart + 1) * frameMs
+
+  // Short charge-ups play straight through linearly without clipping build-up or release
+  if (totalChargeMs <= onePassMinMs) {
+    return linearIdx
+  }
+
+  const elapsed = Math.max(0, Math.min(totalChargeMs, elapsedChargeMs ?? clampedGp * totalChargeMs))
+
+  if (elapsed < buildMs) {
+    return Math.min(peakStart - 1, Math.floor(elapsed / frameMs))
+  }
+
+  const releaseStartMs = totalChargeMs - releaseMs
+  if (releaseCount > 0 && elapsed >= releaseStartMs) {
+    const rIdx = Math.floor((elapsed - releaseStartMs) / frameMs)
+    return Math.min(totalFrames - 1, peakEnd + 1 + rIdx)
+  }
+
+  // Smooth ping-pong hold across the roaring climax aura frames at full native FPS
+  const span = peakEnd - peakStart
+  const period = span * 2
+  const step = Math.floor((elapsed - buildMs) / frameMs) % period
+  const offset = step <= span ? step : period - step
+  return peakStart + offset
+}
+
+const heroChargeCache = new Map<string, { img: HTMLImageElement; ready: boolean; failed: boolean }>()
+
+export function preloadHeroChargeSheet(heroId?: string): void {
+  if (typeof window === "undefined" || !heroId) return
+  const spec = HERO_CHARGE_SHEETS[heroId]
+  if (!spec || heroChargeCache.has(heroId)) return
+  const img = new Image()
+  img.decoding = "async"
+  const entry = { img, ready: false, failed: false }
+  img.onload = () => {
+    entry.ready = true
+    // Pre-decode RGBA bitmap off the animation frame so first ult cast never stalls the main thread
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {})
+    }
+  }
+  img.onerror = () => {
+    entry.failed = true
+  }
+  img.src = spec.src
+  heroChargeCache.set(heroId, entry)
+}
+
+export function getLoadedHeroChargeSheet(
+  heroId?: string,
+): { spec: HeroChargeSheetSpec; img: HTMLImageElement } | null {
+  if (typeof window === "undefined" || !heroId) return null
+  const spec = HERO_CHARGE_SHEETS[heroId]
+  if (!spec) return null
+  let entry = heroChargeCache.get(heroId)
+  if (!entry) {
+    preloadHeroChargeSheet(heroId)
+    entry = heroChargeCache.get(heroId)
+  }
+  if (!entry || entry.failed) return null
+  if (!entry.ready && entry.img.complete && entry.img.naturalWidth > 0) {
+    entry.ready = true
+  }
+  return entry.ready ? { spec, img: entry.img } : null
+}
+
+export function getLoadedChargeSpriteSheet(style: UltFreezeStyle): HTMLImageElement | null {
+  if (typeof window === "undefined") return null
+  let entry = chargeSpriteCache.get(style)
+  if (!entry) {
+    preloadAllChargeSpriteSheets()
+    entry = chargeSpriteCache.get(style)
+  }
+  if (!entry || entry.failed) return null
+  if (!entry.ready && entry.img.complete && entry.img.naturalWidth > 0) {
+    entry.ready = true
+  }
+  return entry.ready ? entry.img : null
+}
 
 export type UltChoreographyMotif =
   | "overhead_oval_sanctuary"
@@ -9,6 +217,17 @@ export type UltChoreographyMotif =
   | "predator_dash_slash"
   | "ground_erupt_horizon"
   | "bastion_aura"
+
+export type CasterBodyMotion =
+  | "stay"
+  | "dash_in"
+  | "dash_through"
+  | "blink_behind"
+  | "leap_in"
+  | "zigzag_blink"
+  | "dive_erupt"
+  | "ascend_strike"
+  | "hover_ascend"
 
 export interface FormationBounds {
   fx: number
@@ -49,6 +268,8 @@ export interface UltSpriteSheetSpec {
   glowPass?: number
   /** Sub-frame cross-blend for 60fps fluidity (defaults true; set false for razor-sharp projectiles except tail frames) */
   smoothFrames?: boolean
+  /** Physical body movement of the caster card across the arena during the ultimate */
+  casterBodyMotion?: CasterBodyMotion
   /** Two-phase placement: first `projFrames` fly smoothly caster -> target; remaining frames anchor dead-center on target */
   splitPhase?: {
     projFrames: number
@@ -76,6 +297,8 @@ export interface UltSpriteSheetSpec {
     pureRaster?: boolean
     /** Override damage/shake sync point (0..1 of cutsceneDurMs) to match the real starburst frame */
     impactSyncRatio?: number
+    /** Optional playback duration multiplier (e.g. 0.60 for lightning-fast assassin ultimates) */
+    durationMult?: number
     /** Anchor all frames directly on the caster unit (e.g. self-buff auras) */
     selfCentered?: boolean
     /** Optional alpha (0..0.6) to draw the immediately preceding frame lingering underneath for overlapping slash momentum */
@@ -97,6 +320,25 @@ export interface UltSpriteSheetSpec {
       scale?: number
       offsetYRatio?: number
     }
+    /** Advanced multi-pattern choreography mode to break uniform straight-shot motion */
+    flightPattern?:
+      | "straight"
+      | "dash_through"
+      | "zigzag_dash"
+      | "arc_boomerang"
+      | "multi_volley"
+      | "pincer_dual"
+      | "ground_eruption_wave"
+    /** Number of staggered waves launched sequentially for flightPattern === "multi_volley" (default 3) */
+    volleyCount?: number
+    /** Target overshoot ratio (>1) for flightPattern === "dash_through" (default 1.42) */
+    dashThroughRatio?: number
+    /** Zigzag vertical amplitude as fraction of cssH for flightPattern === "zigzag_dash" (default 0.14) */
+    zigzagAmp?: number
+    /** Optional per-step vertical offset (fraction of cssH) for Phase B rapid flurry punches/slashes */
+    phaseBYOffsets?: number[]
+    /** Optional per-step rotation in radians for Phase B rapid flurry punches/slashes at varied angles */
+    phaseBRotations?: number[]
   }
 }
 
@@ -182,126 +424,271 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
   h_drakthar: {
     heroId: "h_drakthar",
     src: "/vfx/ult-sheets/h_drakthar.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
     anchor: "caster",
-    scaleMult: 1.0,
+    scaleMult: 1.04,
     offsetYRatio: -0.02,
-    impactStart: 0.08,
+    impactStart: 0.24,
     motif: "bastion_aura",
-    alphaScale: 0.84,
-    glowPass: 0.26,
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      selfCentered: true,
+      projFrames: 0,
+      flightWindowRatio: 0,
+      activeFrames: 14,
+      impactScale: 0.86,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.28,
+      phaseBSequence: [2, 3, 4, 5, 6, 8, 8, 9, 10, 11, 12, 13],
+      pureRaster: true,
+      impactSyncRatio: 0.56,
+      durationMult: 0.72,
+    },
   },
   h_seraphine: {
     heroId: "h_seraphine",
     src: "/vfx/ult-sheets/h_seraphine.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
     anchor: "target",
-    scaleMult: 1.0,
-    offsetYRatio: -0.03,
-    impactStart: 0.08,
+    scaleMult: 1.04,
+    offsetYRatio: -0.02,
+    impactStart: 0.24,
     motif: "overhead_sky_drop",
-    alphaScale: 0.82,
-    glowPass: 0.30,
+    alphaScale: 0.94,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      projFrames: 0,
+      flightWindowRatio: 0,
+      activeFrames: 14,
+      impactScale: 0.86,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.28,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      casterCrest: {
+        frames: [0, 1, 1, 0, 13],
+        startPostP: 0.0,
+        scale: 0.36,
+        offsetYRatio: -0.02,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.78,
+    },
   },
   h_morwen: {
     heroId: "h_morwen",
     src: "/vfx/ult-sheets/h_morwen.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 0.98,
+    anchor: "bridge",
+    scaleMult: 1.0,
     offsetYRatio: -0.02,
-    impactStart: 0.08,
+    impactStart: 0.28,
     motif: "predator_dash_slash",
-    alphaScale: 0.90,
-    glowPass: 0.20,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "blink_behind",
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.22,
+      activeFrames: 14,
+      travelScale: 0.46,
+      impactScale: 0.82,
+      impactOffsetXRatio: 0.02,
+      flightWindowRatio: 0.18,
+      flightPattern: "dash_through",
+      dashThroughRatio: 1.46,
+      overlapTrailAlpha: 0.38,
+      phaseBSequence: [4, 5, 6, 7, 7, 8, 9, 10, 11, 12, 13],
+      pureRaster: true,
+      impactSyncRatio: 0.53,
+      durationMult: 0.60,
+    },
   },
   h_leviathan_rex: {
     heroId: "h_leviathan_rex",
     src: "/vfx/ult-sheets/h_leviathan_rex.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 1.02,
+    anchor: "bridge",
+    scaleMult: 1.06,
     offsetYRatio: -0.01,
-    impactStart: 0.08,
+    impactStart: 0.26,
     motif: "caster_beam_sweep",
-    alphaScale: 0.84,
-    glowPass: 0.26,
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.20,
+      activeFrames: 14,
+      travelScale: 0.48,
+      impactScale: 0.84,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.22,
+      flightPattern: "ground_eruption_wave",
+      overlapTrailAlpha: 0.26,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      phaseBXOffsets: [-0.28, -0.20, -0.02, 0.22, 0.26, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.76,
+    },
   },
   h_kael: {
     heroId: "h_kael",
     src: "/vfx/ult-sheets/h_kael.webp",
-    cols: 3,
-    rows: 2,
-    totalFrames: 6,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 1.02,
+    anchor: "bridge",
+    scaleMult: 1.04,
     offsetYRatio: -0.02,
-    impactStart: 0.08,
+    impactStart: 0.26,
     motif: "overhead_sky_drop",
-    alphaScale: 0.84,
-    glowPass: 0.28,
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    casterBodyMotion: "ascend_strike",
+    splitPhase: {
+      projFrames: 0,
+      flightWindowRatio: 0,
+      activeFrames: 14,
+      impactScale: 0.84,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.28,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      casterCrest: {
+        frames: [0, 0, 12],
+        startPostP: 0.0,
+        scale: 0.38,
+        offsetYRatio: -0.02,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.74,
+    },
   },
 
   // ── Starter & Common/Early Heroes (Direct On-Target Frame Impact) ──
   h_borin: {
     heroId: "h_borin",
     src: "/vfx/ult-sheets/h_borin.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "lunge_target",
-    scaleMult: 0.98,
-    offsetYRatio: 0,
-    impactStart: 0.08,
+    anchor: "bridge",
+    scaleMult: 1.02,
+    offsetYRatio: -0.01,
+    impactStart: 0.26,
     motif: "predator_dash_slash",
-    alphaScale: 0.90,
-    glowPass: 0.20,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "dash_through",
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.20,
+      activeFrames: 14,
+      travelScale: 0.46,
+      impactScale: 0.82,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.26,
+      flightPattern: "dash_through",
+      dashThroughRatio: 1.44,
+      overlapTrailAlpha: 0.34,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      phaseBXOffsets: [-0.24, 0.0, 0.24, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      casterCrest: {
+        frames: [0, 0, 12],
+        startPostP: 0.40,
+        scale: 0.38,
+        offsetYRatio: -0.02,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.70,
+    },
   },
   h_mirelle: {
     heroId: "h_mirelle",
     src: "/vfx/ult-sheets/h_mirelle.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
+    anchor: "bridge",
     scaleMult: 1.02,
     offsetYRatio: -0.02,
-    impactStart: 0.08,
+    impactStart: 0.26,
     motif: "caster_overhead_volley",
-    alphaScale: 0.84,
-    glowPass: 0.28,
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.24,
+      activeFrames: 14,
+      travelScale: 0.44,
+      impactScale: 0.80,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.22,
+      overlapTrailAlpha: 0.28,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.68,
+    },
   },
   h_otto: {
     heroId: "h_otto",
     src: "/vfx/ult-sheets/h_otto.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
     anchor: "caster",
-    scaleMult: 0.96,
-    offsetYRatio: 0,
-    impactStart: 0.08,
+    scaleMult: 1.04,
+    offsetYRatio: -0.01,
+    impactStart: 0.24,
     motif: "bastion_aura",
-    alphaScale: 0.82,
-    glowPass: 0.26,
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      selfCentered: true,
+      projFrames: 0,
+      flightWindowRatio: 0,
+      flightPattern: "ground_eruption_wave",
+      activeFrames: 14,
+      impactScale: 0.86,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.26,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      pureRaster: true,
+      impactSyncRatio: 0.56,
+      durationMult: 0.74,
+    },
   },
   h_lyrra: {
     heroId: "h_lyrra",
@@ -338,18 +725,35 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
   h_zara: {
     heroId: "h_zara",
     src: "/vfx/ult-sheets/h_zara.webp",
-    cols: 3,
-    rows: 3,
-    totalFrames: 9,
+    cols: 4,
+    rows: 4,
+    totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 0.98,
-    offsetYRatio: 0,
-    impactStart: 0.08,
+    anchor: "bridge",
+    scaleMult: 1.0,
+    offsetYRatio: -0.01,
+    impactStart: 0.26,
     motif: "predator_dash_slash",
-    alphaScale: 0.90,
-    glowPass: 0.20,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "blink_behind",
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.18,
+      activeFrames: 14,
+      travelScale: 0.44,
+      impactScale: 0.78,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.22,
+      flightPattern: "pincer_dual",
+      overlapTrailAlpha: 0.40,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.62,
+    },
   },
 
   // ── Batch 1 (Standardized 4x4 = 16 Frames, Transparent RGBA) ──
@@ -391,13 +795,29 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     rows: 4,
     totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 1.04,
+    anchor: "bridge",
+    scaleMult: 1.0,
     offsetYRatio: -0.02,
-    impactStart: 0.34,
-    motif: "caster_overhead_volley",
-    alphaScale: 0.88,
-    glowPass: 0.22,
+    impactStart: 0.28,
+    motif: "caster_beam_sweep",
+    alphaScale: 0.96,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.18,
+      activeFrames: 14,
+      travelScale: 0.40,
+      impactScale: 0.72,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.42,
+      flightPattern: "multi_volley",
+      volleyCount: 3,
+      overlapTrailAlpha: 0.26,
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+    },
   },
   h_silvanir: {
     heroId: "h_silvanir",
@@ -438,12 +858,31 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     totalFrames: 16,
     blendMode: "source-over",
     anchor: "target",
-    scaleMult: 1.04,
+    scaleMult: 1.06,
     offsetYRatio: -0.02,
-    impactStart: 0.34,
+    impactStart: 0.24,
     motif: "ground_erupt_horizon",
-    alphaScale: 0.82,
-    glowPass: 0.28,
+    alphaScale: 0.94,
+    glowPass: 0.16,
+    smoothFrames: false,
+    splitPhase: {
+      projFrames: 0,
+      flightWindowRatio: 0,
+      activeFrames: 14,
+      impactScale: 0.84,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.24,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      casterCrest: {
+        frames: [0, 0, 0, 12, 13],
+        startPostP: 0.0,
+        scale: 0.36,
+        offsetYRatio: -0.02,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.72,
+    },
   },
   // ── Batch 2 (Standardized 4x4 = 16 Frames, Transparent RGBA) ──
   h_riven: {
@@ -544,14 +983,33 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     rows: 4,
     totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
+    anchor: "bridge",
     scaleMult: 1.02,
     offsetYRatio: -0.01,
-    impactStart: 0.34,
+    impactStart: 0.28,
     motif: "predator_dash_slash",
-    alphaScale: 0.86,
-    glowPass: 0.26,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "zigzag_blink",
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.14,
+      activeFrames: 14,
+      travelScale: 0.46,
+      impactScale: 0.80,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.24,
+      flightPattern: "zigzag_dash",
+      zigzagAmp: 0.15,
+      overlapTrailAlpha: 0.40,
+      phaseBSequence: [3, 4, 5, 7, 8, 8, 9, 10, 11, 12, 13],
+      phaseBXOffsets: [-0.28, 0.26, -0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      pureRaster: true,
+      impactSyncRatio: 0.54,
+      durationMult: 0.62,
+    },
   },
   h_spectra: {
     heroId: "h_spectra",
@@ -652,14 +1110,35 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     rows: 4,
     totalFrames: 16,
     blendMode: "source-over",
-    anchor: "lunge_target",
+    anchor: "bridge",
     scaleMult: 1.04,
     offsetYRatio: -0.01,
-    impactStart: 0.34,
+    impactStart: 0.26,
     motif: "predator_dash_slash",
-    alphaScale: 0.88,
-    glowPass: 0.22,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "leap_in",
+    splitPhase: {
+      projFrames: 2,
+      chargeFrames: 1,
+      chargeRatio: 0.18,
+      activeFrames: 14,
+      travelScale: 0.45,
+      impactScale: 0.78,
+      impactOffsetXRatio: 0.0,
+      flightWindowRatio: 0.22,
+      flightPattern: "arc_boomerang",
+      arcY: 0.22,
+      overlapTrailAlpha: 0.44,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      phaseBXOffsets: [-0.22, 0.24, -0.14, 0.18, -0.10, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      phaseBYOffsets: [-0.08, 0.07, -0.06, 0.06, -0.04, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      phaseBRotations: [-0.35, 0.42, -0.22, 0.28, -0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.64,
+    },
   },
   h_ember: {
     heroId: "h_ember",
@@ -699,14 +1178,33 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     rows: 4,
     totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
+    anchor: "bridge",
     scaleMult: 1.05,
-    offsetYRatio: 0.04,
-    impactStart: 0.34,
+    offsetYRatio: 0.03,
+    impactStart: 0.26,
     motif: "ground_erupt_horizon",
-    alphaScale: 0.90,
-    glowPass: 0.18,
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    splitPhase: {
+      projFrames: 0,
+      flightWindowRatio: 0,
+      flightPattern: "ground_eruption_wave",
+      activeFrames: 14,
+      impactScale: 0.80,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.26,
+      phaseBSequence: [3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      casterCrest: {
+        frames: [0, 0, 12],
+        startPostP: 0.42,
+        scale: 0.44,
+        offsetYRatio: -0.02,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.56,
+      durationMult: 0.78,
+    },
   },
   h_kazumi: {
     heroId: "h_kazumi",
@@ -796,17 +1294,21 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     alphaScale: 0.94,
     glowPass: 0.14,
     smoothFrames: false,
+    casterBodyMotion: "dash_in",
     splitPhase: {
       projFrames: 2,
       chargeFrames: 1,
-      chargeRatio: 0.18,
+      chargeRatio: 0.16,
       activeFrames: 13,
-      travelScale: 0.44,
-      impactScale: 0.66,
-      impactOffsetXRatio: -0.04,
-      flightWindowRatio: 0.33,
+      travelScale: 0.46,
+      impactScale: 0.68,
+      impactOffsetXRatio: -0.02,
+      flightWindowRatio: 0.30,
+      flightPattern: "dash_through",
+      dashThroughRatio: 1.38,
       pureRaster: true,
       impactSyncRatio: 0.54,
+      durationMult: 0.78,
     },
   },
   h_ironside_belle: {
@@ -910,17 +1412,21 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     alphaScale: 0.96,
     glowPass: 0.14,
     smoothFrames: false,
+    casterBodyMotion: "dash_through",
     splitPhase: {
       projFrames: 2,
       chargeFrames: 1,
-      chargeRatio: 0.22,
+      chargeRatio: 0.18,
       activeFrames: 13,
-      travelScale: 0.26,
-      impactScale: 0.68,
+      travelScale: 0.34,
+      impactScale: 0.70,
       impactOffsetXRatio: 0.0,
-      flightWindowRatio: 0.34,
+      flightWindowRatio: 0.30,
+      flightPattern: "dash_through",
+      dashThroughRatio: 1.44,
       pureRaster: true,
       impactSyncRatio: 0.54,
+      durationMult: 0.68,
     },
   },
   h_tempestrix: {
@@ -965,14 +1471,14 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     alphaScale: 0.96,
     glowPass: 0.14,
     smoothFrames: false,
+    casterBodyMotion: "dash_in",
     splitPhase: {
-      projFrames: 1,
+      projFrames: 0,
+      flightWindowRatio: 0,
       activeFrames: 13,
       phaseBXOffsets: [-0.26, 0.0, 0.26, 0.0, 0.0],
-      travelScale: 0.24,
-      impactScale: 0.56,
+      impactScale: 0.64,
       impactOffsetXRatio: 0.0,
-      flightWindowRatio: 0.14,
       pureRaster: true,
       impactSyncRatio: 0.56,
     },
@@ -992,17 +1498,21 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     alphaScale: 0.96,
     glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "blink_behind",
     splitPhase: {
       projFrames: 2,
       chargeFrames: 1,
-      chargeRatio: 0.36,
+      chargeRatio: 0.26,
       activeFrames: 13,
-      travelScale: 0.40,
-      impactScale: 0.66,
+      travelScale: 0.42,
+      impactScale: 0.68,
       impactOffsetXRatio: 0.0,
-      flightWindowRatio: 0.36,
+      flightWindowRatio: 0.30,
+      flightPattern: "dash_through",
+      dashThroughRatio: 1.44,
       pureRaster: true,
-      impactSyncRatio: 0.58,
+      impactSyncRatio: 0.56,
+      durationMult: 0.64,
     },
   },
   h_morbus: {
@@ -1088,14 +1598,34 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
     rows: 4,
     totalFrames: 16,
     blendMode: "source-over",
-    anchor: "target",
-    scaleMult: 1.03,
-    offsetYRatio: -0.01,
-    impactStart: 0.34,
-    motif: "predator_dash_slash",
-    alphaScale: 0.86,
-    glowPass: 0.26,
+    anchor: "bridge",
+    scaleMult: 1.0,
+    offsetYRatio: -0.04,
+    impactStart: 0.28,
+    motif: "caster_overhead_volley",
+    alphaScale: 0.96,
+    glowPass: 0.16,
     smoothFrames: false,
+    casterBodyMotion: "dive_erupt",
+    splitPhase: {
+      projFrames: 0,
+      flightWindowRatio: 0,
+      flightPattern: "ground_eruption_wave",
+      activeFrames: 14,
+      impactScale: 0.82,
+      impactOffsetXRatio: 0.0,
+      overlapTrailAlpha: 0.24,
+      phaseBSequence: [2, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11, 12, 13],
+      casterCrest: {
+        frames: [0, 1, 1, 12],
+        startPostP: 0.0,
+        scale: 0.36,
+        offsetYRatio: 0.06,
+      },
+      pureRaster: true,
+      impactSyncRatio: 0.58,
+      durationMult: 0.80,
+    },
   },
   // ── Batch 5 V2: Pure-raster 3-frame/slash painterly sheets (#000000 keyed) ──
   h_carrier: {
@@ -1360,6 +1890,22 @@ export const ULT_SPRITE_SHEETS: Record<string, UltSpriteSheetSpec> = {
       impactSyncRatio: 0.54,
     },
   },
+  h_pestis: {
+    heroId: "h_pestis",
+    src: "/vfx/ult-sheets/h_pestis.webp",
+    cols: 6,
+    rows: 5,
+    totalFrames: 30,
+    blendMode: "source-over",
+    anchor: "target",
+    scaleMult: 1.24,
+    offsetYRatio: -0.10,
+    impactStart: 0.04,
+    motif: "overhead_sky_drop",
+    alphaScale: 1.0,
+    glowPass: 0.16,
+    smoothFrames: false,
+  },
 }
 
 const HERO_FALLBACK_SHEET_ID: Record<string, string> = {
@@ -1367,15 +1913,14 @@ const HERO_FALLBACK_SHEET_ID: Record<string, string> = {
   h_deckguard_ferro: "h_ksan",
 
   // Void / Plague / Necro -> Bio-Helix Plague / Soul Dance
-  h_pestis: "h_nemesis_plague",
   h_rotweaver: "h_velka",
 
   // Water / Sea / Naval -> Tidal Surge / Wraith Ghost Ship
   h_abyssalwitch: "h_leviathan_rex",
   h_ghostcaptain: "h_velka",
 
-  // Broadside / Cannon / Explosive -> Fire X-Blast sheet
-  h_navigator_voss: "h_borin",
+  // Broadside / Cannon / Explosive -> Water Vortex for Voss, Fire X-Blast for Steel
+  h_navigator_voss: "h_leviathan_rex",
   h_commodore_steel: "h_borin",
 }
 
@@ -1424,9 +1969,62 @@ export function hasUltSpriteSheet(heroId?: string): boolean {
   return !!(heroId && ULT_SPRITE_SHEETS[heroId])
 }
 
+export const ULT_SHEET_IMPACT_PEAKS: Record<string, number> = {
+  h_orin: 0.51,
+  h_drakthar: 0.56,
+  h_seraphine: 0.58,
+  h_morwen: 0.57,
+  h_leviathan_rex: 0.58,
+  h_kael: 0.58,
+  h_borin: 0.58,
+  h_mirelle: 0.58,
+  h_otto: 0.56,
+  h_lyrra: 0.78,
+  h_grom: 0.44,
+  h_zara: 0.58,
+  h_ozric: 0.52,
+  h_nyx: 0.38,
+  h_vex: 0.57,
+  h_silvanir: 0.80,
+  h_velka: 0.53,
+  h_yggdra: 0.58,
+  h_riven: 0.66,
+  h_aetherion: 0.38,
+  h_calix: 0.28,
+  h_aurion: 0.69,
+  h_zerathus: 0.47,
+  h_tianlong: 0.67,
+  h_xara: 0.54,
+  h_spectra: 0.59,
+  h_typhon: 0.48,
+  h_nemesis_plague: 0.63,
+  h_mirage: 0.53,
+  h_ksan: 0.63,
+  h_thalas: 0.62,
+  h_ravi: 0.58,
+  h_ember: 0.44,
+  h_priestess: 0.44,
+  h_morgath: 0.56,
+  h_kazumi: 0.57,
+  h_pirateking_darios: 0.73,
+  h_admiral_vayne: 0.67,
+  h_raijin: 0.72,
+  h_wraithblade: 0.34,
+  h_wyrmcaller: 0.63,
+  h_deepstrike: 0.58,
+  h_pestis: 0.46,
+}
+
+export function resolveUltImpactPeak(heroId?: string, theme?: UltCutsceneKind): number {
+  const { sheetId } = resolveSheetId(heroId, theme)
+  if (!sheetId) return 0.50
+  const raw = ULT_SPRITE_SHEETS[sheetId]?.impactPeak ?? ULT_SHEET_IMPACT_PEAKS[sheetId] ?? 0.50
+  return Math.max(0.24, Math.min(0.80, raw))
+}
+
 const pendingTintWarmups = new Map<string, Set<string>>()
 
-export function preloadUltSpriteSheet(heroId?: string, theme?: UltCutsceneKind): void {
+export function preloadUltSpriteSheet(heroId?: string, theme?: UltCutsceneKind, _urgent = false): void {
   if (typeof window === "undefined") return
   const { sheetId } = resolveSheetId(heroId, theme)
   if (!sheetId) return
@@ -1508,10 +2106,12 @@ export function prewarmCombatUltSheets(
   units: Array<{ heroId?: string; tintHex?: string; theme?: UltCutsceneKind }>,
 ): void {
   if (typeof window === "undefined" || !units.length) return
+  preloadAllChargeSpriteSheets()
   const seenPrewarm = new Set<string>()
   let stagger = 0
   for (const u of units) {
     preloadUltSpriteSheet(u.heroId, u.theme)
+    preloadHeroChargeSheet(u.heroId)
     if (!u.tintHex) continue
     const key = `${u.heroId ?? ""}::${u.theme ?? ""}::${u.tintHex.toLowerCase()}`
     if (seenPrewarm.has(key)) continue
@@ -1630,7 +2230,7 @@ const HERO_MOTIF_OVERRIDES: Record<string, UltChoreographyMotif> = {
   h_ember: "caster_overhead_volley",
   h_silvanir: "caster_overhead_volley",
   h_zephyr: "caster_overhead_volley",
-  h_vex: "caster_overhead_volley",
+  h_vex: "caster_beam_sweep",
   h_mirelle: "caster_overhead_volley",
   h_orin: "caster_overhead_volley",
   h_rifleman_cross: "caster_overhead_volley",
@@ -1680,7 +2280,7 @@ const HERO_MOTIF_OVERRIDES: Record<string, UltChoreographyMotif> = {
   h_redrogue: "predator_dash_slash",
   h_deckhand_rax: "predator_dash_slash",
   h_tideblade: "predator_dash_slash",
-  h_deepstrike: "predator_dash_slash",
+  h_deepstrike: "caster_overhead_volley",
   h_carrier: "predator_dash_slash",
 
   // Wide ground-level haunted/plague/world-tree horizon
@@ -1690,7 +2290,7 @@ const HERO_MOTIF_OVERRIDES: Record<string, UltChoreographyMotif> = {
   h_nemesis_plague: "ground_erupt_horizon",
   h_velka: "ground_erupt_horizon",
   h_morbus: "ground_erupt_horizon",
-  h_pestis: "ground_erupt_horizon",
+  h_pestis: "overhead_sky_drop",
   h_rotweaver: "ground_erupt_horizon",
   h_tideguard: "ground_erupt_horizon",
   h_ironside_belle: "ground_erupt_horizon",
@@ -1737,6 +2337,80 @@ export function resolveUltMotif(
     default:
       return "predator_dash_slash"
   }
+}
+
+export const HERO_CASTER_BODY_MOTION: Record<string, CasterBodyMotion> = {
+  // Assassins & shadow-steppers: vanish and reappear behind target or blink zigzag
+  h_morwen: "blink_behind",
+  h_zara: "blink_behind",
+  h_lynx: "blink_behind",
+  h_nyx: "blink_behind",
+  h_redrogue: "blink_behind",
+  h_xara: "zigzag_blink",
+  h_mirage: "zigzag_blink",
+  h_orin: "zigzag_blink",
+
+  // Abyssal divers: dive down below arena & erupt straight UP beneath the target
+  h_tideblade: "dive_erupt",
+  h_deepstrike: "dive_erupt",
+
+  // Sky-ascending storm / oath warriors: soar upward to call down vertical strikes
+  h_raijin: "ascend_strike",
+  h_kael: "ascend_strike",
+
+  // Sacred ascension / apotheosis healers & supports: gentle radiant levitation in place
+  h_seraphine: "hover_ascend",
+  h_aurion: "hover_ascend",
+  h_nemesis_plague: "hover_ascend",
+
+  // Pure melee warriors / brawlers / ramming tanks: close distance physically
+  h_borin: "dash_through",
+  h_grom: "dash_through",
+  h_kazumi: "dash_through",
+  h_scalebreaker: "dash_through",
+  h_wraithblade: "dash_through",
+  h_ravi: "leap_in",
+  h_aetherion: "leap_in",
+  h_deckhand_rax: "dash_in",
+  h_dreadnought_kira: "dash_in",
+  h_deckguard_ferro: "dash_in",
+
+  // Explicitly stationary melee casters / self-buffs / summoners / banners
+  h_morgath: "stay",
+  h_otto: "stay",
+  h_drakthar: "stay",
+  h_florenwalker: "stay",
+  h_ksan: "stay",
+  h_tianlong: "stay",
+  h_thornmaw: "stay",
+  h_commodore_steel: "stay",
+  h_pestis: "stay",
+  h_carrier: "stay",
+  h_pirateking_darios: "stay",
+  h_tideguard: "stay",
+}
+
+export function resolveCasterBodyMotion(
+  heroId?: string,
+  range?: "melee" | "ranged",
+  targeting?: "enemy" | "ally" | "self" | "all-enemies" | "all-allies",
+): CasterBodyMotion {
+  if (heroId && HERO_CASTER_BODY_MOTION[heroId] === "hover_ascend") {
+    return "hover_ascend"
+  }
+  if (targeting === "self" || targeting === "ally" || targeting === "all-allies") {
+    return "stay"
+  }
+  if (heroId && HERO_CASTER_BODY_MOTION[heroId]) {
+    return HERO_CASTER_BODY_MOTION[heroId]
+  }
+  if (heroId && ULT_SPRITE_SHEETS[heroId]?.casterBodyMotion) {
+    return ULT_SPRITE_SHEETS[heroId].casterBodyMotion!
+  }
+  if (range === "melee") {
+    return "dash_in"
+  }
+  return "stay"
 }
 
 export function computeFormationBounds(
@@ -2292,6 +2966,12 @@ export function getUltImpactSyncRatio(heroUltId?: string): number | undefined {
   return ULT_SPRITE_SHEETS[heroUltId]?.splitPhase?.impactSyncRatio
 }
 
+export function getUltDurationMult(heroUltId?: string): number {
+  if (!heroUltId) return 1
+  const raw = ULT_SPRITE_SHEETS[heroUltId]?.splitPhase?.durationMult ?? 1
+  return Math.max(0.45, Math.min(1.5, raw))
+}
+
 export function isPureRasterUlt(heroUltId?: string): boolean {
   if (!heroUltId) return false
   return !!ULT_SPRITE_SHEETS[heroUltId]?.splitPhase?.pureRaster
@@ -2327,7 +3007,73 @@ export function drawUltSpriteSheetFrame(
   const split = !isFallback ? spec.splitPhase : undefined
   // Frame-by-frame sprite sheets render cleanly WITHOUT Canvas vector arrows/ovals overlaid on top.
 
-  // Pure-raster two-phase mode: hold hand-painted muzzle spark (slot 0) during lead-in (ZERO vector hexagons/brackets/stars)
+  // Phase 1: Original hand-painted multi-frame charge-up sprite sheets (Borin, Lyrra, Grom)
+  if (p < impactStart) {
+    const gp = Math.min(1, Math.max(0, p / Math.max(0.05, impactStart)))
+    const totalChargeMs = rc.durationMs !== undefined ? rc.durationMs * Math.max(0.05, impactStart) : 1240
+    const elapsedChargeMs = rc.elapsedMs !== undefined ? rc.elapsedMs : gp * totalChargeMs
+
+    const heroCharge = getLoadedHeroChargeSheet(rc.heroUltId)
+    if (heroCharge) {
+      const { spec: hc, img: heroImg } = heroCharge
+      const frameIdx = resolveHeroChargeFrame(gp, hc, elapsedChargeMs, totalChargeMs)
+      const col = frameIdx % hc.cols
+      const row = Math.floor(frameIdx / hc.cols)
+      const cellW = heroImg.naturalWidth / hc.cols
+      const cellH = heroImg.naturalHeight / hc.rows
+      const inset = 2
+      const sx = col * cellW + inset
+      const sy = row * cellH + inset
+      const sw = Math.max(1, cellW - inset * 2)
+      const sh = Math.max(1, cellH - inset * 2)
+      // Match kf-ult-caster-charge smooth GPU scale (1.00 -> 1.10) so the painted frame stays glued to the hero card border
+      const easeOut = 1 - Math.pow(1 - Math.min(1, gp * 1.15), 3)
+      const cardScale = 1 + easeOut * 0.10
+      const baseCardW = rc.casterW && rc.casterW > 20 ? rc.casterW : Math.max(82, Math.min(164, cssW * 0.15))
+      const baseCardH = rc.casterH && rc.casterH > 20 ? rc.casterH : Math.round(baseCardW / 1.48)
+      const pad = hc.pad ?? 1.08
+      const drawW = ((baseCardW * pad) / hc.innerWFrac) * cardScale
+      const drawH = ((baseCardH * pad) / hc.innerHFrac) * cardScale
+      const offX = (0.5 - hc.innerCxFrac) * drawW
+      const offY = (0.5 - hc.innerCyFrac) * drawH
+      ctx.save()
+      ctx.translate(cx + offX, cy + offY)
+      ctx.globalCompositeOperation = "source-over"
+      ctx.globalAlpha = Math.min(1, 0.90 + gp * 0.10)
+      ctx.drawImage(heroImg, sx, sy, sw, sh, -drawW * 0.5, -drawH * 0.5, drawW, drawH)
+      ctx.restore()
+      return true
+    }
+
+    const freezeStyle = rc.freezeStyle ?? resolveUltFreezeStyle(rc.theme, rc.heroUltId)
+    const chargeImg = getLoadedChargeSpriteSheet(freezeStyle)
+    if (chargeImg) {
+      const cols = 4
+      const rows = 4
+      const total = cols * rows
+      const frameIdx = Math.min(total - 1, Math.floor(gp * total))
+      const col = frameIdx % cols
+      const row = Math.floor(frameIdx / cols)
+      const cellW = chargeImg.naturalWidth / cols
+      const cellH = chargeImg.naturalHeight / rows
+      const inset = 2
+      const sx = col * cellW + inset
+      const sy = row * cellH + inset
+      const sw = Math.max(1, cellW - inset * 2)
+      const sh = Math.max(1, cellH - inset * 2)
+      const swell = 0.96 + Math.sin(gp * Math.PI) * 0.10
+      const drawSize = Math.max(145, Math.min(390, minDim * 0.56)) * swell
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.globalCompositeOperation = "source-over"
+      ctx.globalAlpha = Math.min(1, 0.85 + gp * 0.15)
+      ctx.drawImage(chargeImg, sx, sy, sw, sh, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize)
+      ctx.restore()
+      return true
+    }
+  }
+
+  // Fallback while charge sheet finishes decoding on first cast: hold pure-raster muzzle spark (slot 0)
   if (p < impactStart && split?.pureRaster) {
     const srcW = img.naturalWidth
     const srcH = img.naturalHeight
@@ -2581,6 +3327,8 @@ export function drawUltSpriteSheetFrame(
   let prevGhostFrameIdx: number | null = null
   let prevGhostDrawX = 0
   let prevGhostDrawY = 0
+  let prevGhostRot = 0
+  const extraDraws: Array<{ frameIdx: number; x: number; y: number; rot: number; scaleX: number; alpha: number }> = []
   let postPForComet = 0
   let destXForComet = tx
   let destYForComet = ty
@@ -2591,10 +3339,11 @@ export function drawUltSpriteSheetFrame(
     destYForComet = destY
     const dx = destX - cx
     const dy = destY - cy
+    const pattern = split.flightPattern ?? "straight"
     const flightRatio = split.flightWindowRatio ?? (split.projFrames / Math.max(1, spec.totalFrames))
     const maxFrameIdx = Math.min(spec.totalFrames, split.activeFrames ?? spec.totalFrames) - 1
     if (flightRatio > 0 && split.projFrames > 0 && impactP < flightRatio) {
-      // Phase A: either overhead stationary gather (e.g. storm cloud) OR caster-anchored charge + smooth 60fps flight
+      // Phase A: either overhead stationary gather (e.g. storm cloud) OR caster-anchored charge + multi-pattern flight
       const projP = Math.min(1, Math.max(0, impactP / Math.max(0.01, flightRatio)))
       if (split.stationaryPhaseA) {
         activeFrameIdx = Math.min(split.projFrames - 1, Math.floor(projP * split.projFrames))
@@ -2623,38 +3372,134 @@ export function drawUltSpriteSheetFrame(
           const flyCount = Math.max(1, split.projFrames - chargeCount)
           activeFrameIdx = Math.min(split.projFrames - 1, chargeCount + Math.floor(moveP * flyCount))
           const easeT = chargeFrac > 0 ? Math.pow(moveP, 1.05) : (projP < 0.14 ? projP * 0.28 : 0.04 + Math.pow((projP - 0.14) / 0.86, 1.06) * 0.92)
-          const arcLift = split.arcY ? Math.sin(moveP * Math.PI) * cssH * split.arcY : 0
           const spinAngle = split.spinTurns ? moveP * Math.PI * 2 * split.spinTurns : 0
           drawH = cssH * (split.travelScale ?? 0.44)
           drawW = drawH * (sw / sh)
-          drawX = cx + dx * easeT
-          drawY = cy + dy * easeT - arcLift + cssH * spec.offsetYRatio
-          rotAngle = Math.atan2(dy, dx * dir) + spinAngle
           scaleX = dir
+
+          if (pattern === "dash_through") {
+            const overshoot = split.dashThroughRatio ?? 1.42
+            const dashT = Math.min(1, moveP) * overshoot
+            drawX = cx + dx * dashT
+            drawY = cy + dy * Math.min(1, dashT) + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(dy, dx * dir) + spinAngle
+            // Two crisp trailing ghost afterimages slicing straight past enemies
+            for (const gOff of [0.16, 0.30]) {
+              const gt = Math.max(0, dashT - gOff * overshoot)
+              extraDraws.push({
+                frameIdx: activeFrameIdx,
+                x: cx + dx * gt,
+                y: cy + dy * Math.min(1, gt) + cssH * spec.offsetYRatio,
+                rot: rotAngle,
+                scaleX: dir,
+                alpha: gOff < 0.2 ? 0.44 : 0.22,
+              })
+            }
+          } else if (pattern === "zigzag_dash") {
+            const amp = cssH * (split.zigzagAmp ?? 0.14)
+            const pts = [
+              { x: cx, y: cy },
+              { x: cx + dx * 0.34, y: cy + dy * 0.34 - amp },
+              { x: cx + dx * 0.68, y: cy + dy * 0.68 + amp },
+              { x: destX, y: destY },
+            ]
+            const segFloat = Math.min(2.999, moveP * 3)
+            const segIdx = Math.floor(segFloat)
+            const segT = segFloat - segIdx
+            const p0 = pts[segIdx]
+            const p1 = pts[segIdx + 1]
+            drawX = p0.x + (p1.x - p0.x) * segT
+            drawY = p0.y + (p1.y - p0.y) * segT + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(p1.y - p0.y, (p1.x - p0.x) * dir) + spinAngle
+            // Crisp afterimage fading from the previous corner
+            extraDraws.push({
+              frameIdx: activeFrameIdx,
+              x: p0.x,
+              y: p0.y + cssH * spec.offsetYRatio,
+              rot: rotAngle,
+              scaleX: dir,
+              alpha: (1 - segT) * 0.46,
+            })
+          } else if (pattern === "arc_boomerang") {
+            const arcAmp = cssH * (split.arcY ?? 0.22)
+            const arcLift = Math.sin(moveP * Math.PI) * arcAmp
+            const vy = dy - Math.cos(moveP * Math.PI) * Math.PI * arcAmp
+            drawX = cx + dx * moveP
+            drawY = cy + dy * moveP - arcLift + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(vy, Math.max(24, Math.abs(dx))) + spinAngle
+          } else if (pattern === "multi_volley") {
+            const count = Math.max(2, split.volleyCount ?? 3)
+            const arcOffsets = [-0.09, 0.0, 0.09, -0.05]
+            const leadT = Math.min(1, moveP * 1.45)
+            const leadArc = Math.sin(leadT * Math.PI) * cssH * Math.abs(arcOffsets[0]) * Math.sign(arcOffsets[0])
+            drawX = cx + dx * leadT
+            drawY = cy + dy * leadT + leadArc + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(dy, dx * dir) + spinAngle
+            for (let k = 1; k < count; k++) {
+              const delay = (k / count) * 0.48
+              if (moveP < delay) continue
+              const kt = Math.min(1, (moveP - delay) / Math.max(0.18, 1 - delay))
+              const aOff = arcOffsets[k % arcOffsets.length]
+              extraDraws.push({
+                frameIdx: activeFrameIdx,
+                x: cx + dx * kt,
+                y: cy + dy * kt + Math.sin(kt * Math.PI) * cssH * aOff + cssH * spec.offsetYRatio,
+                rot: rotAngle,
+                scaleX: dir,
+                alpha: 0.92,
+              })
+            }
+          } else if (pattern === "pincer_dual") {
+            drawX = cx + dx * easeT
+            drawY = cy + dy * easeT + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(dy, dx * dir) + spinAngle
+            const oppStartX = destX + Math.abs(dx) * 0.78 * dir
+            extraDraws.push({
+              frameIdx: activeFrameIdx,
+              x: oppStartX + (destX - oppStartX) * easeT,
+              y: cy + dy * easeT - cssH * 0.04 * (1 - easeT) + cssH * spec.offsetYRatio,
+              rot: rotAngle,
+              scaleX: -dir,
+              alpha: 0.96,
+            })
+          } else {
+            const arcLift = split.arcY ? Math.sin(moveP * Math.PI) * cssH * split.arcY : 0
+            drawX = cx + dx * easeT
+            drawY = cy + dy * easeT - arcLift + cssH * spec.offsetYRatio
+            rotAngle = Math.atan2(dy, dx * dir) + spinAngle
+          }
         }
       }
     } else {
       // Phase B: discrete crisp impact frames anchored on target / formation center (or caster if selfCentered)
-      const postP = Math.min(1, Math.max(0, (impactP - flightRatio) / Math.max(0.01, 1 - flightRatio)))
+      const postP = flightRatio > 0
+        ? Math.min(1, Math.max(0, (impactP - flightRatio) / Math.max(0.01, 1 - flightRatio)))
+        : Math.min(1, Math.max(0, impactP))
       postPForComet = postP
       const seq = split.phaseBSequence
       const postCount = seq ? seq.length : Math.max(1, maxFrameIdx + 1 - split.projFrames)
-      const postIdx = Math.min(postCount - 1, Math.floor(postP * postCount))
+      const postFloat = postP * postCount
+      const postIdx = Math.min(postCount - 1, Math.floor(postFloat))
+      const localP = postFloat - postIdx
       activeFrameIdx = seq ? seq[postIdx] : Math.min(maxFrameIdx, split.projFrames + postIdx)
       const laneOff = split.phaseBXOffsets?.[postIdx] ?? 0
+      const yOff = split.phaseBYOffsets?.[postIdx] ?? 0
+      const riseOffset = pattern === "ground_eruption_wave" && postIdx <= 3 ? Math.max(0, 1 - localP * 2.4) * cssH * 0.13 : 0
       const impactScale = (split.impactScale ?? 0.70) * (form.isTeamAoe && !split.selfCentered ? 1.12 : 1.0)
       drawH = cssH * impactScale * (1 + climaxBell * 0.04)
       drawW = drawH * (sw / sh)
       drawX = destX + dir * (drawW * (split.impactOffsetXRatio ?? 0.10) + (split.selfCentered ? 0 : form.fw * laneOff))
-      drawY = destY + cssH * spec.offsetYRatio
-      rotAngle = 0
+      drawY = destY + cssH * (spec.offsetYRatio + yOff) + riseOffset
+      rotAngle = (split.phaseBRotations?.[postIdx] ?? 0) * dir
       scaleX = dir
       if ((split.overlapTrailAlpha ?? 0) > 0 && postIdx > 0) {
         const prevIdx = postIdx - 1
         prevGhostFrameIdx = seq ? seq[prevIdx] : Math.min(maxFrameIdx, split.projFrames + prevIdx)
         const prevLaneOff = split.phaseBXOffsets?.[prevIdx] ?? 0
+        const prevYOff = split.phaseBYOffsets?.[prevIdx] ?? 0
         prevGhostDrawX = destX + dir * (drawW * (split.impactOffsetXRatio ?? 0.10) + (split.selfCentered ? 0 : form.fw * prevLaneOff))
-        prevGhostDrawY = drawY
+        prevGhostDrawY = destY + cssH * (spec.offsetYRatio + prevYOff)
+        prevGhostRot = (split.phaseBRotations?.[prevIdx] ?? 0) * dir
       }
     }
   } else {
@@ -2733,9 +3578,26 @@ export function drawUltSpriteSheetFrame(
     ctx.save()
     ctx.translate(prevGhostDrawX, prevGhostDrawY)
     ctx.scale(scaleX, 1)
+    if (prevGhostRot !== 0) ctx.rotate(prevGhostRot)
     ctx.globalCompositeOperation = spec.blendMode
     ctx.globalAlpha = Math.min(1, env * alphaMult * split!.overlapTrailAlpha!)
     ctx.drawImage(source, gsx, gsy, sw, sh, -drawW * 0.5, -drawH * 0.5, drawW, drawH)
+    ctx.restore()
+  }
+
+  // Extra multi-pattern flight sprites (afterimages, zigzag echoes, multi-volley salvos, dual pincer flankers)
+  for (const ex of extraDraws) {
+    const eCol = ex.frameIdx % spec.cols
+    const eRow = Math.floor(ex.frameIdx / spec.cols)
+    const esx = eCol * cellW + insetX
+    const esy = eRow * cellH + insetY
+    ctx.save()
+    ctx.translate(ex.x, ex.y)
+    ctx.scale(ex.scaleX, 1)
+    if (ex.rot !== 0) ctx.rotate(ex.rot)
+    ctx.globalCompositeOperation = spec.blendMode
+    ctx.globalAlpha = Math.min(1, env * alphaMult * ex.alpha)
+    ctx.drawImage(source, esx, esy, sw, sh, -drawW * 0.5, -drawH * 0.5, drawW, drawH)
     ctx.restore()
   }
 

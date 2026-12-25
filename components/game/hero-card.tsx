@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useState } from "react"
+import { memo, useCallback, useState } from "react"
 import { cn } from "@/lib/utils"
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
 import { ORIGIN_LABEL, ROLE_LABEL } from "@/lib/game/data/factions"
@@ -11,10 +11,11 @@ import {
   RARITY_TEXT_CLASS,
 } from "@/lib/game/data/rarity"
 import { computeHeroStats, resolveHeroProgressionSeal, useGameSelector } from "@/lib/game/state/store"
-import type { OwnedHero } from "@/lib/game/types"
+import type { HeroTemplate, OwnedHero } from "@/lib/game/types"
+import type { HeroProgressionContext } from "@/lib/game/progression"
 import { Sword, Shield, Sparkles, Zap, Crosshair, Heart, Lock } from "lucide-react"
 import { useAvatar } from "@/hooks/use-avatar"
-import { getHeroAvatarImgClass } from "@/lib/game/avatar/resolve-avatar"
+import { getHeroAvatarImgClass, isEmblemAvatarSrc } from "@/lib/game/avatar/resolve-avatar"
 
 const ROLE_ICON = {
   warrior: Sword, assassin: Zap, mage: Sparkles,
@@ -36,11 +37,35 @@ const RARITY_SHEEN: Record<string, string | null> = {
   primordial:   "rgba(224, 93, 78, 0.50)",
 }
 
+function HeroCardStatsGrid({
+  hero,
+  tpl,
+  progression,
+}: {
+  hero: OwnedHero
+  tpl: HeroTemplate
+  progression: HeroProgressionContext
+}) {
+  const inventory = useGameSelector(s => s.inventory)
+  const stats = computeHeroStats(hero, tpl, inventory, progression)
+  return (
+    <div className="mt-2 grid grid-cols-3 gap-1 relative z-10">
+      <Stat label="Máu"  value={stats.hp}  color="text-[#78cca1]" />
+      <Stat label="Công" value={stats.atk} color="text-[#e8a87c]" />
+      <Stat label="Phép" value={stats.mag} color="text-[#7ab6e8]" />
+      <Stat label="Giáp" value={stats.def} color="text-[#78cca1]" />
+      <Stat label="Tốc"  value={stats.spd} color="text-[#e9e1cf]" />
+      <Stat label="Chí"  value={`${stats.crit}%`} color="text-[#f8de7e]" />
+    </div>
+  )
+}
+
 export const HeroCard = memo(function HeroCard({
-  hero, onClick, selected, compact = false, vertical = false, showStats = true, badge,
+  hero, onClick, onSelectUid, selected, compact = false, vertical = false, showStats = true, badge,
 }: {
   hero: OwnedHero
   onClick?: () => void
+  onSelectUid?: (uid: string) => void
   selected?: boolean
   compact?: boolean
   vertical?: boolean
@@ -49,7 +74,6 @@ export const HeroCard = memo(function HeroCard({
 }) {
   const clearedStage = useGameSelector(s => s.clearedStage ?? 0)
   const accountLevel = useGameSelector(s => s.level ?? 1)
-  const inventory = useGameSelector(s => s.inventory)
   const tpl = HEROES_BY_ID[hero.templateId]
   const [imgError, setImgError] = useState(false)
   const avatarSrc = useAvatar(tpl ? {
@@ -57,19 +81,25 @@ export const HeroCard = memo(function HeroCard({
     rarity: tpl.rarity, origins: tpl.origins, isEnemy: false, flavor: tpl.flavor,
   } : null)
 
+  const handleClick = useCallback(() => {
+    if (onSelectUid) onSelectUid(hero.uid)
+    else onClick?.()
+  }, [onSelectUid, onClick, hero.uid])
+
   if (!tpl) return null
   const progression = { clearedStage, accountLevel }
   const seal = resolveHeroProgressionSeal(hero, tpl.rarity, progression)
-  const stats = !vertical && showStats && !compact ? computeHeroStats(hero, tpl, inventory, progression) : null
+  const showFullStats = !vertical && showStats && !compact
   const Icon = ROLE_ICON[tpl.role] || Sword
   const sheenColor = RARITY_SHEEN[tpl.rarity]
   const isHighRarity = !!sheenColor
+  const isEmblem = isEmblemAvatarSrc(avatarSrc, tpl.id)
 
   if (vertical) {
     return (
       <button
         type="button"
-        onClick={onClick}
+        onClick={handleClick}
         className={cn(
           "hero-card group w-full h-full text-center relative rounded-xl border transition-transform duration-150 overflow-hidden p-1.5 flex flex-col items-center justify-between gap-1 cursor-pointer",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b154]/70",
@@ -93,30 +123,34 @@ export const HeroCard = memo(function HeroCard({
           <Icon className={cn("size-2.5", ROLE_COLOR[tpl.role] ?? "text-[#d7cfc0]")} />
         </span>
 
-        <div className="relative z-10 flex items-center justify-center pt-1">
-          <div className={cn(
-            "hero-avatar-socket size-11 rounded-lg grid place-items-center bg-[#121522] border-2 overflow-hidden relative",
-            RARITY_BG_CLASS[tpl.rarity],
-            isHighRarity && "shadow-[0_0_12px_rgba(226,177,84,0.28)]",
-          )}>
-            {avatarSrc && !imgError ? (
-              <img
-                src={avatarSrc}
-                alt={tpl.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgError(true)}
-                className={getHeroAvatarImgClass(tpl.id, "transition-transform duration-200 group-hover:scale-105")}
-              />
-            ) : (
-              <Icon className={cn("size-4.5", RARITY_TEXT_CLASS[tpl.rarity])} />
-            )}
-          </div>
+        <div className="relative z-10 flex items-end justify-center pt-1 h-16 w-full">
+          <span
+            aria-hidden
+            className="octo-sprite-shadow pointer-events-none absolute bottom-0 left-1/2 h-2.5 w-11 -translate-x-1/2 rounded-full"
+          />
+          {avatarSrc && !imgError ? (
+            <img decoding="async" loading="lazy"
+              width={56}
+              height={64}
+              src={avatarSrc}
+              alt={tpl.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className={
+                isEmblem
+                  ? "relative z-10 size-11 object-contain opacity-90 transition-transform duration-200 group-hover:scale-105"
+                  : getHeroAvatarImgClass(tpl.id, "relative z-10 h-full w-auto max-w-full octo-sprite-drop transition-transform duration-200 group-hover:scale-110")
+              }
+            />
+          ) : (
+            <Icon className={cn("relative z-10 size-6 mb-2", RARITY_TEXT_CLASS[tpl.rarity])} />
+          )}
         </div>
 
         <div className="relative z-10 w-full">
           <div className="hero-nameplate rounded-md px-1 py-0.5 mb-0.5">
             <h4 className={cn(
-              "font-fantasy font-bold text-[10px] leading-[1.15] line-clamp-2 text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]",
+              "font-fantasy font-bold text-[10px] leading-[1.15] line-clamp-2 text-center [text-shadow:0_1px_2px_rgba(0,0,0,0.88)]",
               RARITY_TEXT_CLASS[tpl.rarity],
             )}>
               {tpl.name}
@@ -149,7 +183,7 @@ export const HeroCard = memo(function HeroCard({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={handleClick}
       className={cn(
         "hero-card group w-full text-left relative rounded-xl border transition-transform duration-150 overflow-hidden cursor-pointer",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e2b154]/70",
@@ -166,7 +200,7 @@ export const HeroCard = memo(function HeroCard({
         style={{ background: "currentColor", borderRadius: "9999px" }}
       />
 
-      {isHighRarity && (
+      {isHighRarity && !compact && (
         <div
           aria-hidden
           className="absolute inset-0 pointer-events-none rounded-xl opacity-35"
@@ -178,24 +212,32 @@ export const HeroCard = memo(function HeroCard({
 
       {badge && <div className="absolute -top-1.5 -right-1.5 z-10">{badge}</div>}
 
-      <div className={cn("flex items-start relative z-10", compact ? "gap-2" : "gap-2.5")}>
-        {/* Avatar */}
+      <div className={cn("flex items-end relative z-10", compact ? "gap-2" : "gap-2.5")}>
+        {/* Frameless full-body pixel sprite on ground shadow */}
         <div className={cn(
-          "hero-avatar-socket shrink-0 rounded-xl grid place-items-center bg-[#121522] border-2 overflow-hidden relative",
-          compact ? "size-9" : "size-12",
-          RARITY_BG_CLASS[tpl.rarity],
-          isHighRarity && "shadow-[0_0_14px_rgba(226,177,84,0.28)]",
+          "shrink-0 relative flex items-end justify-center",
+          compact ? "h-12 w-11" : "h-16 w-14",
         )}>
+          <span
+            aria-hidden
+            className="octo-sprite-shadow pointer-events-none absolute bottom-0 left-1/2 h-2.5 w-[82%] -translate-x-1/2 rounded-full"
+          />
           {avatarSrc && !imgError ? (
-              <img
-                src={avatarSrc}
-                alt={tpl.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgError(true)}
-                className={getHeroAvatarImgClass(tpl.id, "transition-transform duration-200 group-hover:scale-105")}
-              />
+            <img decoding="async" loading="lazy"
+              width={compact ? 44 : 56}
+              height={compact ? 48 : 64}
+              src={avatarSrc}
+              alt={tpl.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className={
+                isEmblem
+                  ? "relative z-10 size-full object-contain opacity-90 transition-transform duration-200 group-hover:scale-105"
+                  : getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop transition-transform duration-200 group-hover:scale-110")
+              }
+            />
           ) : (
-            <Icon className={cn("size-5", RARITY_TEXT_CLASS[tpl.rarity])} />
+            <Icon className={cn("relative z-10 size-6 mb-2", RARITY_TEXT_CLASS[tpl.rarity])} />
           )}
         </div>
 
@@ -204,7 +246,7 @@ export const HeroCard = memo(function HeroCard({
           <div className="hero-nameplate flex items-center gap-1 rounded-md px-1.5 py-0.5 mb-1">
             <Icon className={cn("size-3 shrink-0", ROLE_COLOR[tpl.role] ?? "text-[#d7cfc0]")} />
             <h4 className={cn(
-              "font-fantasy font-bold leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]",
+              "font-fantasy font-bold leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.88)]",
               compact ? "text-xs line-clamp-2" : "text-sm truncate",
               RARITY_TEXT_CLASS[tpl.rarity],
             )}>
@@ -258,30 +300,14 @@ export const HeroCard = memo(function HeroCard({
       )}
 
       {/* Color-coded stats grid */}
-      {stats && (
-        <div className="mt-2 grid grid-cols-3 gap-1 relative z-10">
-          <Stat label="Máu"  value={stats.hp}  color="text-[#78cca1]" />
-          <Stat label="Công" value={stats.atk} color="text-[#e8a87c]" />
-          <Stat label="Phép" value={stats.mag} color="text-[#7ab6e8]" />
-          <Stat label="Giáp" value={stats.def} color="text-[#78cca1]" />
-          <Stat label="Tốc"  value={stats.spd} color="text-[#e9e1cf]" />
-          <Stat label="Chí"  value={`${stats.crit}%`} color="text-[#f8de7e]" />
-        </div>
-      )}
+      {showFullStats && <HeroCardStatsGrid hero={hero} tpl={tpl} progression={progression} />}
 
       {selected && (
         <span className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-[#c79a4b] via-[#e8cf97] to-[#7ab6e8]" />
       )}
     </button>
   )
-}, (prev, next) =>
-  prev.hero === next.hero &&
-  prev.selected === next.selected &&
-  prev.compact === next.compact &&
-  prev.vertical === next.vertical &&
-  prev.showStats === next.showStats &&
-  prev.badge === next.badge
-)
+})
 
 function Stat({ label, value, color }: { label: string; value: number | string; color: string }) {
   return (

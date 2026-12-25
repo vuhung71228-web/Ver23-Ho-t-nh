@@ -143,6 +143,7 @@ export function getCelestialUltTiming(
   isFastSpeed: boolean,
   isReducedMotion: boolean,
   isCelestial: boolean,
+  impactPeakRatio?: number,
 ): UltTimingConfig {
   if (isReducedMotion) {
     return {
@@ -156,12 +157,16 @@ export function getCelestialUltTiming(
     }
   }
 
+  const peakFrac = Math.max(0.24, Math.min(0.82, impactPeakRatio ?? 0.50))
+
   if (isCelestial) {
-    const freezeMs = isFastSpeed ? 380 : 580
-    const flashLeadMs = isFastSpeed ? 110 : 155
-    const cutsceneDurMs = isFastSpeed ? 1560 : 2350
-    const impactDelayMs = Math.round(cutsceneDurMs * 0.84)
-    const holdMs = cutsceneDurMs + (isFastSpeed ? 260 : 420)
+    // Charge-up ("gồng chiêu") doubled for stronger anticipation; impact duration unchanged
+    const freezeMs = isFastSpeed ? 1040 : 1600
+    const flashLeadMs = isFastSpeed ? 195 : 280
+    const impactDurMs = isFastSpeed ? 1200 : 1760
+    const cutsceneDurMs = freezeMs + impactDurMs
+    const impactDelayMs = Math.round(freezeMs + impactDurMs * peakFrac)
+    const holdMs = Math.max(cutsceneDurMs + (isFastSpeed ? 260 : 420), impactDelayMs + 280)
     const domainSustainMs = cutsceneDurMs + (isFastSpeed ? 600 : 950)
     return {
       freezeMs,
@@ -174,13 +179,17 @@ export function getCelestialUltTiming(
     }
   }
 
-  const cutsceneDurMs = isFastSpeed ? 980 : 1480
+  // Charge-up ("gồng chiêu") doubled for stronger anticipation; impact duration unchanged
+  const freezeMs = isFastSpeed ? 820 : 1240
+  const impactDurMs = isFastSpeed ? 700 : 1020
+  const cutsceneDurMs = freezeMs + impactDurMs
+  const impactDelayMs = Math.round(freezeMs + impactDurMs * peakFrac)
   return {
-    freezeMs: isFastSpeed ? 300 : 460,
-    flashLeadMs: isFastSpeed ? 85 : 120,
+    freezeMs,
+    flashLeadMs: isFastSpeed ? 165 : 240,
     cutsceneDurMs,
-    impactDelayMs: Math.round(cutsceneDurMs * 0.84),
-    holdMs: cutsceneDurMs + (isFastSpeed ? 220 : 380),
+    impactDelayMs,
+    holdMs: Math.max(cutsceneDurMs + (isFastSpeed ? 220 : 380), impactDelayMs + 240),
     domainSustainMs: 0,
     isCelestial: false,
   }

@@ -2,27 +2,29 @@
 
 import { useGameSelector, usePersistableState } from "@/lib/game/state/store"
 import { checkObjectiveCompletion } from "@/lib/game/data/quests"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
-  Swords, Sparkles, ShoppingBag, Backpack,
-  Users, Brain, Scroll, Feather, Skull, Castle, CalendarDays, Globe,
-  BookOpen, ScrollText, GitBranch, Lock, RotateCw, X, PanelLeftClose, PanelLeftOpen, Target,
+  ArrowLeft, Backpack, BookOpen, Brain, CalendarDays, Castle, Compass,
+  Feather, GitBranch, Globe, Lock, Scroll, ScrollText, ShoppingBag,
+  Skull, Sparkles, Target, Users,
 } from "lucide-react"
 import { Header } from "./header"
 import { CombatScreen } from "./combat-screen"
 import { AetheriaArtMonogram, AetheriaArtTitle } from "./aetheria-logo"
+import { RpgLobbyHub, type LobbyNavTarget, type LobbyOverlayKind } from "./rpg-lobby-hub"
+import { ModesHub, type ChallengeModeId } from "./modes-hub"
 import dynamic from "next/dynamic"
 import { cn } from "@/lib/utils"
 import { getMusicMuted, getMusicVolume, useMusicPlayer, useSound } from "@/hooks/use-sound"
 import { getSharedPortalAudio } from "@/lib/game/audio/portal-audio"
 import type { ActiveEvent } from "@/lib/game/types"
-import lobbyMistBridgeBg from "@/src/assets/images/lobby_mist_bridge_bg_1796961599947.jpg"
 
+const lobbyMistBridgeBg = "/assets/images/lobby_mist_bridge_bg_1796961599947.jpg"
 const EMPTY_EVENTS: ActiveEvent[] = []
 
 function TabLoading() {
   return (
-    <div className="flex items-center justify-center py-20">
+    <div className="flex flex-1 items-center justify-center py-16">
       <div className="flex flex-col items-center gap-3">
         <div className="game-spinner" />
         <span className="text-xs text-[#d7cfc0] font-medium tracking-wide">Đang mở bản đồ khu vực...</span>
@@ -31,158 +33,187 @@ function TabLoading() {
   )
 }
 
-const BattleTab       = dynamic(() => import("./tabs/battle-tab").then(m => m.BattleTab),       { loading: TabLoading, ssr: false })
-const RecruitTab      = dynamic(() => import("./tabs/recruit-tab").then(m => m.RecruitTab),     { loading: TabLoading, ssr: false })
-const ShopTab         = dynamic(() => import("./tabs/shop-tab").then(m => m.ShopTab),           { loading: TabLoading, ssr: false })
-const InventoryTab    = dynamic(() => import("./tabs/inventory-tab").then(m => m.InventoryTab), { loading: TabLoading, ssr: false })
-const HeroesTab       = dynamic(() => import("./tabs/heroes-tab").then(m => m.HeroesTab),       { loading: TabLoading, ssr: false })
-const StatsTab        = dynamic(() => import("./tabs/stats-tab").then(m => m.StatsTab),         { loading: TabLoading, ssr: false })
-const SkillTreeTab    = dynamic(() => import("./tabs/skill-tree-tab").then(m => m.SkillTreeTab), { loading: TabLoading, ssr: false })
-const QuestTab        = dynamic(() => import("./tabs/quest-tab").then(m => m.QuestTab),         { loading: TabLoading, ssr: false })
-const BlessingPactTab = dynamic(() => import("./tabs/blessing-pact-tab").then(m => m.BlessingPactTab), { loading: TabLoading, ssr: false })
-const RaidTab         = dynamic(() => import("./tabs/raid-tab").then(m => m.RaidTab),           { loading: TabLoading, ssr: false })
-const TowerTab        = dynamic(() => import("./tabs/tower-tab").then(m => m.TowerTab),         { loading: TabLoading, ssr: false })
-const EventTab        = dynamic(() => import("./tabs/event-tab").then(m => m.EventTab),         { loading: TabLoading, ssr: false })
-const CommunityTab    = dynamic(() => import("./tabs/community-tab").then(m => m.CommunityTab), { loading: TabLoading, ssr: false })
-const CodexTab        = dynamic(() => import("./tabs/codex-tab").then(m => m.CodexTab),         { loading: TabLoading, ssr: false })
-const BattleLogTab    = dynamic(() => import("./tabs/battle-log-tab").then(m => m.BattleLogTab),{ loading: TabLoading, ssr: false })
-const TrainingTab     = dynamic(() => import("./tabs/training-tab").then(m => m.TrainingTab),   { loading: TabLoading, ssr: false })
+function retryImport<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  return loader().catch((err: unknown) => {
+    const isChunkErr =
+      err instanceof Error &&
+      (err.name === "ChunkLoadError" || /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module/i.test(err.message))
 
-type TabId =
-  | "battle" | "recruit" | "shop" | "inventory" | "heroes"
-  | "codex" | "stats" | "skilltree" | "quests" | "blessings"
-  | "raid" | "tower" | "training" | "events" | "battlelog" | "community"
+    if (retries > 0) {
+      return new Promise<T>((resolve, reject) => {
+        setTimeout(() => {
+          retryImport(loader, retries - 1).then(resolve, reject)
+        }, retries === 2 ? 350 : 900)
+      })
+    }
 
-interface TabDef {
-  id: TabId
-  label: string
-  icon: React.ElementType
-  iconColor: string
-  iconBg: string
-  activeClass: string
-  barColor: string
-  tabBg: string
-  group: "main" | "manage" | "content" | "extra"
+    if (isChunkErr && typeof window !== "undefined") {
+      try {
+        const key = "aetheria_chunk_reload_at"
+        const last = Number(sessionStorage.getItem(key) || "0")
+        const now = Date.now()
+        if (now - last > 10_000) {
+          sessionStorage.setItem(key, String(now))
+          window.location.reload()
+          return new Promise<T>(() => {})
+        }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+    }
+    throw err
+  })
 }
 
-const TABS: TabDef[] = [
-  {
-    id: "battle", label: "Chiến Đấu", icon: Swords,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/18 border-[#e2b154]/42",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/24 via-[#c78b33]/12 to-transparent border-[#e2b154]/60",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-battle", group: "main",
-  },
-  {
-    id: "heroes", label: "Anh Hùng", icon: Users,
-    iconColor: "text-[#7ab6e8]", iconBg: "bg-[#7ab6e8]/16 border-[#7ab6e8]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-heroes", group: "main",
-  },
-  {
-    id: "recruit", label: "Triệu Hồi", icon: Sparkles,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/16 border-[#e2b154]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-recruit", group: "main",
-  },
-  {
-    id: "shop", label: "Cửa Hàng", icon: ShoppingBag,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/16 border-[#e2b154]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-shop", group: "main",
-  },
-  {
-    id: "inventory", label: "Kho Đồ", icon: Backpack,
-    iconColor: "text-[#6ec89a]", iconBg: "bg-[#6ec89a]/16 border-[#6ec89a]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-inventory", group: "main",
-  },
-  {
-    id: "raid", label: "Đột Kích", icon: Skull,
-    iconColor: "text-[#e88174]", iconBg: "bg-[#e05d4e]/16 border-[#e05d4e]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-raid", group: "extra",
-  },
-  {
-    id: "tower", label: "Tháp Vô Tận", icon: Castle,
-    iconColor: "text-[#7ab6e8]", iconBg: "bg-[#7ab6e8]/16 border-[#7ab6e8]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-tower", group: "extra",
-  },
-  {
-    id: "training", label: "Phòng Tập", icon: Target,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/16 border-[#e2b154]/38",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-battle", group: "extra",
-  },
-  {
-    id: "quests", label: "Nhiệm Vụ", icon: Scroll,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/15 border-[#e2b154]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-quests", group: "manage",
-  },
-  {
-    id: "blessings", label: "Phúc & Khế Ước", icon: Feather,
-    iconColor: "text-[#6ec89a]", iconBg: "bg-[#6ec89a]/15 border-[#6ec89a]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-blessings", group: "manage",
-  },
-  {
-    id: "events", label: "Sự Kiện", icon: CalendarDays,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/15 border-[#e2b154]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-quests", group: "manage",
-  },
-  {
-    id: "stats", label: "Chỉ Số", icon: Brain,
-    iconColor: "text-[#7ab6e8]", iconBg: "bg-[#7ab6e8]/15 border-[#7ab6e8]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-stats", group: "manage",
-  },
-  {
-    id: "skilltree", label: "Kỹ Năng", icon: GitBranch,
-    iconColor: "text-[#6ec89a]", iconBg: "bg-[#6ec89a]/15 border-[#6ec89a]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-stats", group: "manage",
-  },
-  {
-    id: "codex", label: "Thư Viện", icon: BookOpen,
-    iconColor: "text-[#f8de7e]", iconBg: "bg-[#e2b154]/15 border-[#e2b154]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-heroes", group: "content",
-  },
-  {
-    id: "battlelog", label: "Nhật Ký", icon: ScrollText,
-    iconColor: "text-[#e88174]", iconBg: "bg-[#e05d4e]/15 border-[#e05d4e]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-battle", group: "content",
-  },
-  {
-    id: "community", label: "Cộng Đồng", icon: Globe,
-    iconColor: "text-[#7ab6e8]", iconBg: "bg-[#7ab6e8]/15 border-[#7ab6e8]/35",
-    activeClass: "bg-gradient-to-r from-[#e2b154]/22 via-[#c78b33]/10 to-transparent border-[#e2b154]/58",
-    barColor: "bg-[#e2b154]", tabBg: "tab-bg-stats", group: "content",
-  },
+class TabErrorBoundary extends Component<
+  { resetKey: string; onBack?: () => void; children: ReactNode },
+  { hasError: boolean; isChunkError: boolean }
+> {
+  state = { hasError: false, isChunkError: false }
+
+  static getDerivedStateFromError(error: Error) {
+    const isChunkError =
+      error.name === "ChunkLoadError" ||
+      /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module/i.test(error.message)
+    return { hasError: true, isChunkError }
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, isChunkError: false })
+    }
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled via fallback UI
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-fantasy text-base font-bold text-[#f8de7e]">
+          {this.state.isChunkError ? "Dữ liệu khu vực vừa được cập nhật" : "Không thể tải khu vực này"}
+        </p>
+        <p className="max-w-md text-xs text-[#cfc7b8]">
+          {this.state.isChunkError
+            ? "Phiên bản mới đã sẵn sàng. Hãy tải lại trang để đồng bộ bản đồ mới nhất."
+            : "Đã xảy ra sự cố tạm thời khi mở khu vực này. Bạn có thể thử tải lại."}
+        </p>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, isChunkError: false })}
+            className="rounded-lg border border-[#c79a4b]/50 bg-[#1a2436] px-3.5 py-1.5 text-xs font-semibold text-[#f4ecd8] hover:border-[#f8de7e] cursor-pointer"
+          >
+            Thử lại
+          </button>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="btn-gold rpg-cta-gold rounded-lg px-4 py-1.5 text-xs font-bold cursor-pointer"
+          >
+            Tải lại trang
+          </button>
+          {this.props.onBack && (
+            <button
+              type="button"
+              onClick={this.props.onBack}
+              className="rounded-lg border border-white/20 bg-black/30 px-3 py-1.5 text-xs text-[#d7cfc0] hover:text-white cursor-pointer"
+            >
+              Về Sảnh
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+}
+
+const RecruitTab      = dynamic(() => retryImport(() => import("./tabs/recruit-tab")).then(m => m.RecruitTab),           { loading: TabLoading, ssr: false })
+const ShopTab         = dynamic(() => retryImport(() => import("./tabs/shop-tab")).then(m => m.ShopTab),                 { loading: TabLoading, ssr: false })
+const InventoryTab    = dynamic(() => retryImport(() => import("./tabs/inventory-tab")).then(m => m.InventoryTab),       { loading: TabLoading, ssr: false })
+const HeroesTab       = dynamic(() => retryImport(() => import("./tabs/heroes-tab")).then(m => m.HeroesTab),             { loading: TabLoading, ssr: false })
+const StatsTab        = dynamic(() => retryImport(() => import("./tabs/stats-tab")).then(m => m.StatsTab),               { loading: TabLoading, ssr: false })
+const SkillTreeTab    = dynamic(() => retryImport(() => import("./tabs/skill-tree-tab")).then(m => m.SkillTreeTab),      { loading: TabLoading, ssr: false })
+const QuestTab        = dynamic(() => retryImport(() => import("./tabs/quest-tab")).then(m => m.QuestTab),               { loading: TabLoading, ssr: false })
+const BlessingPactTab = dynamic(() => retryImport(() => import("./tabs/blessing-pact-tab")).then(m => m.BlessingPactTab),{ loading: TabLoading, ssr: false })
+const RaidTab         = dynamic(() => retryImport(() => import("./tabs/raid-tab")).then(m => m.RaidTab),                 { loading: TabLoading, ssr: false })
+const TowerTab        = dynamic(() => retryImport(() => import("./tabs/tower-tab")).then(m => m.TowerTab),               { loading: TabLoading, ssr: false })
+const EventTab        = dynamic(() => retryImport(() => import("./tabs/event-tab")).then(m => m.EventTab),               { loading: TabLoading, ssr: false })
+const CommunityTab    = dynamic(() => retryImport(() => import("./tabs/community-tab")).then(m => m.CommunityTab),       { loading: TabLoading, ssr: false })
+const CodexTab        = dynamic(() => retryImport(() => import("./tabs/codex-tab")).then(m => m.CodexTab),               { loading: TabLoading, ssr: false })
+const BattleLogTab    = dynamic(() => retryImport(() => import("./tabs/battle-log-tab")).then(m => m.BattleLogTab),      { loading: TabLoading, ssr: false })
+const TrainingTab     = dynamic(() => retryImport(() => import("./tabs/training-tab")).then(m => m.TrainingTab),         { loading: TabLoading, ssr: false })
+
+const BattleFormationOverlay = dynamic(() => retryImport(() => import("./tabs/battle-tab")).then(m => m.BattleFormationOverlay), { ssr: false })
+const BattleScoutOverlay     = dynamic(() => retryImport(() => import("./tabs/battle-tab")).then(m => m.BattleScoutOverlay),     { ssr: false })
+const BattleSynergyOverlay   = dynamic(() => retryImport(() => import("./tabs/battle-tab")).then(m => m.BattleSynergyOverlay),   { ssr: false })
+
+type ViewId =
+  | "lobby"
+  | "heroes_hub"
+  | "recruit"
+  | "shop"
+  | "inventory"
+  | "modes"
+  | "raid"
+  | "tower"
+  | "training"
+  | "quests"
+  | "events"
+  | "codex"
+  | "battlelog"
+  | "community"
+
+type HeroesSubTab = "roster" | "stats" | "skilltree" | "blessings"
+
+const HEROES_SUB_TABS: Array<{
+  id: HeroesSubTab
+  label: string
+  shortLabel: string
+  icon: React.ElementType
+  tint: string
+}> = [
+  { id: "roster",    label: "Tướng",          shortLabel: "Tướng",   icon: Users,     tint: "text-[#8ac4f0]" },
+  { id: "stats",     label: "Chỉ Số",         shortLabel: "Chỉ Số",  icon: Brain,     tint: "text-[#f8de7e]" },
+  { id: "skilltree", label: "Kỹ Năng",        shortLabel: "Kỹ Năng", icon: GitBranch, tint: "text-[#78d2a2]" },
+  { id: "blessings", label: "Phúc & Khế Ước", shortLabel: "Khế Ước", icon: Feather,   tint: "text-[#c3a0f7]" },
 ]
 
-const SIDEBAR_GROUPS: Array<{ key: TabDef["group"]; label: string }> = [
-  { key: "main",    label: "Hành Trình" },
-  { key: "extra",   label: "Thử Thách" },
-  { key: "manage",  label: "Tu Luyện" },
-  { key: "content", label: "Biên Niên" },
+const CHALLENGE_SUB_TABS: Array<{
+  id: ChallengeModeId
+  label: string
+  shortLabel: string
+  icon: React.ElementType
+  tint: string
+}> = [
+  { id: "raid",     label: "Đột Kích",    shortLabel: "Đột Kích", icon: Skull,  tint: "text-[#f29e92]" },
+  { id: "tower",    label: "Tháp Vô Tận", shortLabel: "Tháp",     icon: Castle, tint: "text-[#8ac4f0]" },
+  { id: "training", label: "Phòng Tập",   shortLabel: "Tập",      icon: Target, tint: "text-[#f8de7e]" },
 ]
 
-const TAB_CONTENT: Record<TabId, React.ElementType> = {
-  battle: BattleTab, recruit: RecruitTab, shop: ShopTab,
-  inventory: InventoryTab, heroes: HeroesTab, stats: StatsTab,
-  skilltree: SkillTreeTab, quests: QuestTab, blessings: BlessingPactTab,
-  raid: RaidTab, tower: TowerTab, training: TrainingTab, events: EventTab,
-  battlelog: BattleLogTab, community: CommunityTab, codex: CodexTab,
+const VIEW_META: Record<Exclude<ViewId, "lobby">, { label: string; icon: React.ElementType; color: string; tabBg: string }> = {
+  heroes_hub: { label: "Anh Hùng",          icon: Users,        color: "text-[#8ac4f0]", tabBg: "tab-bg-heroes" },
+  recruit:    { label: "Triệu Hồi",         icon: Sparkles,     color: "text-[#f8de7e]", tabBg: "tab-bg-recruit" },
+  shop:       { label: "Cửa Hàng",          icon: ShoppingBag,  color: "text-[#f3d184]", tabBg: "tab-bg-shop" },
+  inventory:  { label: "Kho Đồ",            icon: Backpack,     color: "text-[#78d2a2]", tabBg: "tab-bg-inventory" },
+  modes:      { label: "Chế Độ Thử Thách",  icon: Compass,      color: "text-[#f8de7e]", tabBg: "tab-bg-battle" },
+  raid:       { label: "Đột Kích Boss",     icon: Skull,        color: "text-[#f29e92]", tabBg: "tab-bg-raid" },
+  tower:      { label: "Tháp Vô Tận",       icon: Castle,       color: "text-[#8ac4f0]", tabBg: "tab-bg-tower" },
+  training:   { label: "Phòng Tập",         icon: Target,       color: "text-[#f8de7e]", tabBg: "tab-bg-battle" },
+  quests:     { label: "Nhiệm Vụ",          icon: Scroll,       color: "text-[#f8de7e]", tabBg: "tab-bg-quests" },
+  events:     { label: "Sự Kiện",           icon: CalendarDays, color: "text-[#f29e92]", tabBg: "tab-bg-quests" },
+  codex:      { label: "Thư Viện",          icon: BookOpen,     color: "text-[#e7cf96]", tabBg: "tab-bg-heroes" },
+  battlelog:  { label: "Nhật Ký",           icon: ScrollText,   color: "text-[#e88174]", tabBg: "tab-bg-battle" },
+  community:  { label: "Cộng Đồng",         icon: Globe,        color: "text-[#8ac4f0]", tabBg: "tab-bg-stats" },
 }
 
 export function GameShell({ onRequestLogout }: { onRequestLogout?: () => void }) {
-  const [activeTab, setActiveTab] = useState<TabId>("battle")
-  const [railCollapsed, setRailCollapsed] = useState(false)
-  const [rotateHintDismissed, setRotateHintDismissed] = useState(false)
+  const [activeView, setActiveView] = useState<ViewId>("lobby")
+  const [heroesSubTab, setHeroesSubTab] = useState<HeroesSubTab>("roster")
+  const [lobbyOverlay, setLobbyOverlay] = useState<LobbyOverlayKind | null>(null)
+  const [overlaySlot, setOverlaySlot] = useState<number | null>(null)
 
   const { startMusic, stopMusic } = useMusicPlayer()
   const { playSound } = useSound()
@@ -191,17 +222,34 @@ export function GameShell({ onRequestLogout }: { onRequestLogout?: () => void })
   const lobbyAfterSfxUnsubRef = useRef<(() => void) | null>(null)
 
   const hasCombat = useGameSelector(s => !!s.combat)
-  const activeTabRef = useRef<TabId>(activeTab)
-  const hasCombatRef = useRef<boolean>(hasCombat)
-  activeTabRef.current = activeTab
-  hasCombatRef.current = hasCombat
+  const statPoints = useGameSelector(s => s.statPoints)
+  const skillPoints = useGameSelector(s => s.skillPoints)
+  const towerState = useGameSelector(s => s.towerState)
+  const isInTower = !!towerState
+  const activeEvents = useGameSelector(s => s.activeEvents ?? EMPTY_EVENTS)
+  const persistState = usePersistableState()
 
-  const getTabMusicMode = useCallback((tab: TabId) => {
-    if (tab === "recruit" || tab === "blessings" || tab === "skilltree") return "sanctuary" as const
-    if (tab === "shop" || tab === "inventory" || tab === "quests") return "tavern" as const
-    if (tab === "tower" || tab === "raid" || tab === "events" || tab === "training") return "tower" as const
+  const claimableCount = useMemo(() => {
+    const qs = persistState.questState
+    return qs
+      ? (qs.active ?? []).filter(q => !q.completed && checkObjectiveCompletion(q.objective, persistState, qs)).length
+      : 0
+  }, [persistState])
+
+  const getMusicMode = useCallback((view: ViewId, hSub: HeroesSubTab) => {
+    if (view === "recruit") return "sanctuary" as const
+    if (view === "heroes_hub" && (hSub === "blessings" || hSub === "skilltree")) return "sanctuary" as const
+    if (view === "shop" || view === "inventory" || view === "quests") return "tavern" as const
+    if (view === "tower" || view === "raid" || view === "events" || view === "training" || view === "modes") return "tower" as const
     return "lobby" as const
   }, [])
+
+  const activeViewRef = useRef<ViewId>(activeView)
+  const heroesSubTabRef = useRef<HeroesSubTab>(heroesSubTab)
+  const hasCombatRef = useRef<boolean>(hasCombat)
+  activeViewRef.current = activeView
+  heroesSubTabRef.current = heroesSubTab
+  hasCombatRef.current = hasCombat
 
   const handleLogoutWithAudioStop = useCallback(() => {
     if (lobbyAfterSfxUnsubRef.current) {
@@ -230,7 +278,7 @@ export function GameShell({ onRequestLogout }: { onRequestLogout?: () => void })
       lobbyAfterSfxUnsubRef.current = portalAudio.whenTransitionSfxDone(() => {
         lobbyAfterSfxUnsubRef.current = null
         if (mounted && !hasCombatRef.current) {
-          startMusic(getTabMusicMode(activeTabRef.current))
+          startMusic(getMusicMode(activeViewRef.current, heroesSubTabRef.current))
         }
       })
     }
@@ -243,46 +291,25 @@ export function GameShell({ onRequestLogout }: { onRequestLogout?: () => void })
         lobbyAfterSfxUnsubRef.current = null
       }
     }
-  }, [getTabMusicMode, startMusic])
+  }, [getMusicMode, startMusic])
 
   useEffect(() => {
     const unlock = () => {
       if (audioUnlockedRef.current) return
       audioUnlockedRef.current = true
       if (!hasCombat) {
-        startMusic(getTabMusicMode(activeTab))
+        startMusic(getMusicMode(activeView, heroesSubTab))
       }
       window.removeEventListener("pointerdown", unlock, true)
     }
     window.addEventListener("pointerdown", unlock, true)
     return () => window.removeEventListener("pointerdown", unlock, true)
-  }, [activeTab, getTabMusicMode, hasCombat, startMusic])
+  }, [activeView, heroesSubTab, getMusicMode, hasCombat, startMusic])
 
   useEffect(() => {
     if (!audioUnlockedRef.current || hasCombat) return
-    startMusic(getTabMusicMode(activeTab))
-  }, [activeTab, getTabMusicMode, hasCombat, startMusic])
-
-  const statPoints         = useGameSelector(s => s.statPoints)
-  const skillPoints        = useGameSelector(s => s.skillPoints)
-  const towerState         = useGameSelector(s => s.towerState)
-  const isInTower          = !!towerState
-  const activeEvents       = useGameSelector(s => s.activeEvents ?? EMPTY_EVENTS)
-  const battleHistoryCount = useGameSelector(s => (s.battleHistory ?? []).length)
-  const heroesCount        = useGameSelector(s => s.heroes.length)
-  const teamCount          = useGameSelector(s => {
-    let n = 0
-    for (let i = 0; i < s.team.length; i++) if (s.team[i]) n++
-    return n
-  })
-  const currentStage       = useGameSelector(s => s.currentStage)
-  const persistState       = usePersistableState()
-  const claimableCount     = useMemo(() => {
-    const qs = persistState.questState
-    return qs
-      ? (qs.active ?? []).filter(q => !q.completed && checkObjectiveCompletion(q.objective, persistState, qs)).length
-      : 0
-  }, [persistState])
+    startMusic(getMusicMode(activeView, heroesSubTab))
+  }, [activeView, heroesSubTab, getMusicMode, hasCombat, startMusic])
 
   useEffect(() => {
     const keys = activeEvents.map((e, i) => String((e as { id?: string; title?: string }).id ?? (e as { title?: string }).title ?? i))
@@ -298,213 +325,358 @@ export function GameShell({ onRequestLogout }: { onRequestLogout?: () => void })
     }
   }, [activeEvents, playSound])
 
-  const dots = useMemo<Partial<Record<TabId, string>>>(() => ({
-    stats:     statPoints > 0          ? "bg-[#e2b154]" : "",
-    skilltree: skillPoints > 0         ? "bg-[#6ec89a]" : "",
-    quests:    claimableCount > 0      ? "bg-[#6ec89a]" : "",
-    tower:     towerState              ? "bg-[#f0be59]" : "",
-    events:    activeEvents.length > 0 ? "bg-[#e05d4e]" : "",
-    battlelog: battleHistoryCount > 0  ? "bg-[#6eb5eb]" : "",
-  }), [statPoints, skillPoints, claimableCount, towerState, activeEvents.length, battleHistoryCount])
+  // Preserve tower-run lock: keep active runs centered inside TowerTab
+  useEffect(() => {
+    if (isInTower && activeView !== "tower" && !hasCombat) {
+      setLobbyOverlay(null)
+      setActiveView("tower")
+    }
+  }, [isInTower, activeView, hasCombat])
 
-  const counts = useMemo<Partial<Record<TabId, number>>>(() => ({
-    stats:     statPoints > 0 ? statPoints : undefined,
-    skilltree: skillPoints > 0 ? skillPoints : undefined,
-    quests:    claimableCount > 0 ? claimableCount : undefined,
-    events:    activeEvents.length > 0 ? activeEvents.length : undefined,
-  }), [statPoints, skillPoints, claimableCount, activeEvents.length])
+  const handleNavigate = useCallback((target: LobbyNavTarget | ViewId) => {
+    if (isInTower && target !== "tower") return
+    setLobbyOverlay(null)
+    setActiveView(target)
+  }, [isInTower])
 
-  const currentTabDef  = TABS.find(t => t.id === activeTab)!
-  const CurrentContent = TAB_CONTENT[activeTab]
-
-  const handleTabClick = (id: TabId) => {
-    if (isInTower && id !== "tower") return
+  const handleBack = useCallback(() => {
+    if (isInTower) return
     playSound("ui_click")
-    setActiveTab(id)
+    if (activeView === "raid" || activeView === "tower" || activeView === "training") {
+      setActiveView("modes")
+    } else {
+      setActiveView("lobby")
+    }
+  }, [isInTower, activeView, playSound])
+
+  const handleOpenOverlay = useCallback((overlay: LobbyOverlayKind, slot: number | null = null) => {
+    if (isInTower) return
+    setOverlaySlot(slot)
+    setLobbyOverlay(overlay)
+  }, [isInTower])
+
+  const isChallengeSubView = activeView === "raid" || activeView === "tower" || activeView === "training"
+
+  const renderScreenLeftSlot = () => {
+    if (activeView === "lobby") {
+      return (
+        <div className="flex items-center gap-2 min-w-0">
+          <AetheriaArtMonogram className="sm:hidden" />
+          <AetheriaArtTitle
+            variant="compact"
+            subtitle="Biên Niên Sử 2D"
+            className="hidden sm:flex items-start"
+          />
+        </div>
+      )
+    }
+
+    const meta = VIEW_META[activeView]
+    const Icon = meta.icon
+    const backLabel = isChallengeSubView ? "Chế Độ" : "Sảnh"
+
+    return (
+      <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
+        <button
+          type="button"
+          onClick={handleBack}
+          disabled={isInTower}
+          title={isInTower ? "Hoàn tất hoặc rời Tháp Vô Tận trước" : `Quay lại ${backLabel}`}
+          className={cn(
+            "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-[border-color,background-color] whitespace-nowrap",
+            isInTower
+              ? "border-[#7ab6e8]/40 bg-[#15263a]/70 text-[#b8daf5]/70 cursor-not-allowed"
+              : "border-[#f1e5c6]/30 bg-[#1a2738]/78 text-[#f7f0de] hover:border-[#f8de7e]/65 hover:bg-[#243449] cursor-pointer",
+          )}
+        >
+          {isInTower ? <Lock className="size-3 text-[#7ab6e8]" /> : <ArrowLeft className="size-3.5 text-[#f8de7e]" />}
+          <span className="hidden min-[420px]:inline">{isInTower ? "Khóa" : backLabel}</span>
+        </button>
+
+        {activeView === "heroes_hub" ? (
+          <nav
+            aria-label="Phân mục Anh Hùng"
+            className="hidden sm:flex [@media(max-height:520px)]:flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
+          >
+            {HEROES_SUB_TABS.map(sub => {
+              const SubIcon = sub.icon
+              const active = heroesSubTab === sub.id
+              const badge =
+                sub.id === "stats" && statPoints > 0
+                  ? statPoints
+                  : sub.id === "skilltree" && skillPoints > 0
+                  ? skillPoints
+                  : undefined
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => {
+                    playSound("ui_click")
+                    setHeroesSubTab(sub.id)
+                  }}
+                  className={cn(
+                    "relative flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-[border-color,background-color,color] whitespace-nowrap cursor-pointer",
+                    active
+                      ? "border-[#f8de7e]/75 bg-[#e2b154]/22 text-[#fff8e6]"
+                      : "border-[#f1e5c6]/16 bg-[#131e2c]/62 text-[#cad4df] hover:border-[#f1e5c6]/42 hover:text-[#faf4e4]",
+                  )}
+                >
+                  <SubIcon className={cn("size-3 shrink-0", sub.tint)} />
+                  <span className="hidden md:inline">{sub.label}</span>
+                  <span className="md:hidden">{sub.shortLabel}</span>
+                  {badge !== undefined && (
+                    <span className="grid min-w-[15px] h-[15px] place-items-center rounded-full bg-[#e05d4e] px-1 font-mono text-[9px] font-bold text-white leading-none tabular-nums">
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
+        ) : isChallengeSubView ? (
+          <nav
+            aria-label="Chuyển chế độ thử thách"
+            className="hidden sm:flex [@media(max-height:520px)]:flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar py-0.5"
+          >
+            {CHALLENGE_SUB_TABS.map(sub => {
+              const SubIcon = sub.icon
+              const active = activeView === sub.id
+              const disabled = isInTower && sub.id !== "tower"
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    if (disabled) return
+                    playSound("ui_click")
+                    setActiveView(sub.id)
+                  }}
+                  className={cn(
+                    "flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-[border-color,background-color,color] whitespace-nowrap",
+                    active
+                      ? "border-[#f8de7e]/75 bg-[#e2b154]/22 text-[#fff8e6]"
+                      : "border-[#f1e5c6]/16 bg-[#131e2c]/62 text-[#cad4df] hover:border-[#f1e5c6]/42 hover:text-[#faf4e4]",
+                    disabled ? "cursor-not-allowed opacity-35" : "cursor-pointer",
+                  )}
+                >
+                  <SubIcon className={cn("size-3 shrink-0", sub.tint)} />
+                  <span className="hidden sm:inline">{sub.label}</span>
+                  <span className="sm:hidden">{sub.shortLabel}</span>
+                </button>
+              )
+            })}
+          </nav>
+        ) : (
+          <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+            <span className="hidden min-[420px]:grid size-6 shrink-0 place-items-center rounded-full border border-[#f1e5c6]/28 bg-[#223144]/68">
+              <Icon className={cn("size-3.5", meta.color)} />
+            </span>
+            <h1 className="font-fantasy text-xs sm:text-base font-bold tracking-[0.015em] text-[#faf4e4] truncate">
+              {meta.label}
+            </h1>
+          </div>
+        )}
+        {(activeView === "heroes_hub" || isChallengeSubView) && (
+          <h1 className="font-fantasy text-xs font-bold tracking-[0.015em] text-[#faf4e4] truncate sm:hidden [@media(max-height:520px)]:!hidden">
+            {activeView === "heroes_hub" ? "Anh Hùng" : meta.label}
+          </h1>
+        )}
+      </div>
+    )
   }
 
+  const renderMobilePortraitSubBar = () => {
+    if (activeView === "heroes_hub") {
+      return (
+        <nav
+          aria-label="Phân mục Anh Hùng"
+          className="flex sm:hidden [@media(max-height:520px)]:!hidden shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-[#f1e5c6]/18 bg-[#101925]/92 px-2 py-1.5"
+        >
+          {HEROES_SUB_TABS.map(sub => {
+            const SubIcon = sub.icon
+            const active = heroesSubTab === sub.id
+            const badge =
+              sub.id === "stats" && statPoints > 0
+                ? statPoints
+                : sub.id === "skilltree" && skillPoints > 0
+                ? skillPoints
+                : undefined
+            return (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => {
+                  playSound("ui_click")
+                  setHeroesSubTab(sub.id)
+                }}
+                className={cn(
+                  "flex h-7 flex-1 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap cursor-pointer",
+                  active
+                    ? "border-[#f8de7e]/75 bg-[#e2b154]/22 text-[#fff8e6]"
+                    : "border-[#f1e5c6]/16 bg-[#131e2c]/65 text-[#cad4df]",
+                )}
+              >
+                <SubIcon className={cn("size-3 shrink-0", sub.tint)} />
+                <span>{sub.shortLabel}</span>
+                {badge !== undefined && (
+                  <span className="grid min-w-[14px] h-[14px] place-items-center rounded-full bg-[#e05d4e] px-0.5 font-mono text-[9px] font-bold text-white leading-none">
+                    {badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+      )
+    }
+    if (isChallengeSubView) {
+      return (
+        <nav
+          aria-label="Chuyển chế độ thử thách"
+          className="flex sm:hidden [@media(max-height:520px)]:!hidden shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-[#f1e5c6]/18 bg-[#101925]/92 px-2 py-1.5"
+        >
+          {CHALLENGE_SUB_TABS.map(sub => {
+            const SubIcon = sub.icon
+            const active = activeView === sub.id
+            const disabled = isInTower && sub.id !== "tower"
+            return (
+              <button
+                key={sub.id}
+                type="button"
+                disabled={disabled}
+                onClick={() => {
+                  if (disabled) return
+                  playSound("ui_click")
+                  setActiveView(sub.id)
+                }}
+                className={cn(
+                  "flex h-7 flex-1 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-[11px] font-semibold whitespace-nowrap",
+                  active
+                    ? "border-[#f8de7e]/75 bg-[#e2b154]/22 text-[#fff8e6]"
+                    : "border-[#f1e5c6]/16 bg-[#131e2c]/65 text-[#cad4df]",
+                  disabled ? "opacity-35" : "cursor-pointer",
+                )}
+              >
+                <SubIcon className={cn("size-3 shrink-0", sub.tint)} />
+                <span>{sub.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      )
+    }
+    return null
+  }
+
+  const renderScreenBody = () => {
+    switch (activeView) {
+      case "heroes_hub":
+        if (heroesSubTab === "stats") return <StatsTab />
+        if (heroesSubTab === "skilltree") return <SkillTreeTab />
+        if (heroesSubTab === "blessings") return <BlessingPactTab />
+        return <HeroesTab />
+      case "recruit":   return <RecruitTab />
+      case "shop":      return <ShopTab />
+      case "inventory": return <InventoryTab />
+      case "modes":     return <ModesHub onSelectMode={(m) => handleNavigate(m)} />
+      case "raid":      return <RaidTab />
+      case "tower":     return <TowerTab />
+      case "training":  return <TrainingTab />
+      case "quests":    return <QuestTab />
+      case "events":    return <EventTab />
+      case "codex":     return <CodexTab />
+      case "battlelog": return <BattleLogTab />
+      case "community": return <CommunityTab />
+      default:          return null
+    }
+  }
+
+  const activeMeta = activeView !== "lobby" ? VIEW_META[activeView] : null
+
   return (
-    <div className="game-root game-root-landscape relative flex flex-row h-dvh overflow-hidden w-full">
-      {/* ── FULL-BLEED PAINTERLY CANYON BRIDGE BACKDROP (Shared across all lobby tabs) ── */}
+    <div className="game-root rpg-shell-root relative flex flex-col h-dvh overflow-hidden w-full">
+      {/* ── FULL-BLEED PAINTERLY CANYON BRIDGE BACKDROP ── */}
       {!hasCombat && (
         <div aria-hidden className="pointer-events-none fixed inset-0 z-0 select-none overflow-hidden">
-          <img
-            src={lobbyMistBridgeBg.src}
+          <img decoding="async"
+            src={lobbyMistBridgeBg}
             alt=""
-            className="h-full w-full object-cover object-center"
+            className={cn(
+              "h-full w-full object-cover object-center transition-opacity duration-300",
+              activeView === "lobby" ? "opacity-100" : "opacity-85",
+            )}
           />
           <div
-            className="absolute inset-0"
+            className="absolute inset-0 transition-opacity duration-300"
             style={{
               background:
-                "linear-gradient(180deg, rgba(14, 22, 33, 0.42) 0%, rgba(16, 25, 37, 0.30) 38%, rgba(13, 20, 30, 0.48) 100%)",
+                activeView === "lobby"
+                  ? "linear-gradient(180deg, rgba(12, 20, 30, 0.34) 0%, rgba(14, 22, 34, 0.14) 38%, rgba(10, 16, 25, 0.56) 100%)"
+                  : "linear-gradient(180deg, rgba(10, 16, 26, 0.68) 0%, rgba(12, 19, 30, 0.64) 50%, rgba(9, 15, 24, 0.78) 100%)",
             }}
           />
         </div>
       )}
 
-      {/* ── UNIFIED HORIZONTAL GUILD COMMAND RAIL (Always side-docked; ultra-compact on mobile) ── */}
-      <aside
-        className={cn(
-          "relative flex-col shrink-0 game-sidebar h-dvh z-30 select-none transition-[width] duration-200",
-          railCollapsed ? "w-12" : "w-12 sm:w-[118px] lg:w-52",
-          hasCombat ? "!hidden" : "flex game-sidebar-landscape",
-        )}
-      >
-        <div className="p-1.5 sm:p-2 border-b border-[#f1e5c6]/20 bg-gradient-to-b from-[#202e40]/45 to-transparent space-y-1.5">
-          <div className="flex items-center justify-between gap-1.5">
-            <div className={cn("flex items-center min-w-0", railCollapsed && "mx-auto")}>
-              {railCollapsed ? (
-                <AetheriaArtMonogram />
-              ) : (
-                <>
-                  <AetheriaArtMonogram className="sm:hidden" />
-                  <AetheriaArtTitle
-                    variant="compact"
-                    subtitle="Biên Niên Sử 2D"
-                    className="hidden sm:flex items-start"
-                  />
-                </>
-              )}
-            </div>
-
-            {!railCollapsed && (
-              <button
-                type="button"
-                onClick={() => { playSound("ui_click"); setRailCollapsed(true) }}
-                title="Thu gọn thanh bên"
-                aria-label="Thu gọn thanh bên"
-                className="hidden sm:grid place-items-center size-6 rounded-md text-[#b8b1a1] hover:text-[#f8de7e] hover:bg-[#e2b154]/10 shrink-0 cursor-pointer"
-              >
-                <PanelLeftClose className="size-3.5" />
-              </button>
-            )}
-          </div>
-
-          {railCollapsed && (
-            <button
-              type="button"
-              onClick={() => { playSound("ui_click"); setRailCollapsed(false) }}
-              title="Mở rộng thanh bên"
-              aria-label="Mở rộng thanh bên"
-              className="hidden sm:grid place-items-center w-full h-6 rounded-md text-[#b8b1a1] hover:text-[#f8de7e] hover:bg-[#e2b154]/10 cursor-pointer"
-            >
-              <PanelLeftOpen className="size-3.5" />
-            </button>
-          )}
-
-          {!railCollapsed && (
-            <div className="hidden sm:grid [@media(max-height:580px)]:hidden grid-cols-3 gap-1 rounded-md bg-[#121c28]/52 border border-[#f1e5c6]/22 py-1.5 px-1 text-center">
-              <div>
-                <p className="text-[10px] text-[#bac4d0] leading-none">Ải</p>
-                <p className="font-mono text-[11px] font-bold text-[#f7ebd0] tabular-nums mt-0.5">{currentStage}</p>
-              </div>
-              <div className="border-x border-[#f1e5c6]/18">
-                <p className="text-[10px] text-[#bac4d0] leading-none">Đội</p>
-                <p className="font-mono text-[11px] font-bold text-[#89c6f2] tabular-nums mt-0.5">{teamCount}/6</p>
-              </div>
-              <div>
-                <p className="text-[10px] text-[#bac4d0] leading-none">Tướng</p>
-                <p className="font-mono text-[11px] font-bold text-[#86d6ad] tabular-nums mt-0.5">{heroesCount}</p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {isInTower && !railCollapsed && (
-          <div className="hidden sm:flex mx-1.5 mt-1.5 px-2 py-1 rounded-lg bg-[#172638] border border-[#7ab6e8]/45 items-center gap-1.5 text-[10px] text-[#e6f2fc]">
-            <Lock className="size-3 text-[#7ab6e8] shrink-0" />
-            <span className="truncate font-medium">Đang leo Tháp</span>
-          </div>
-        )}
-
-        <nav className="flex-1 min-h-0 overflow-y-auto px-1 sm:px-1.5 py-1.5 space-y-1.5">
-          {SIDEBAR_GROUPS.map(group => {
-            const items = TABS.filter(t => t.group === group.key)
-            return (
-              <div key={group.key} className="space-y-0.5">
-                {!railCollapsed && (
-                  <div className="hidden sm:flex [@media(max-height:500px)]:hidden px-1.5 items-center gap-1.5">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#ead9ae]/78">
-                      {group.label}
-                    </span>
-                    <div className="h-px flex-1 bg-gradient-to-r from-[#f1e5c6]/26 to-transparent" />
-                  </div>
-                )}
-                <div className="space-y-0.5">
-                  {items.map(tab => {
-                    const Icon = tab.icon
-                    const isActive = activeTab === tab.id
-                    const disabled = isInTower && tab.id !== "tower"
-                    const dot = dots[tab.id]
-                    const count = counts[tab.id]
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => handleTabClick(tab.id)}
-                        disabled={disabled}
-                        title={tab.label}
-                        className={cn(
-                          "sidebar-nav-btn relative",
-                          railCollapsed ? "justify-center px-1" : "justify-center sm:justify-start",
-                          isActive && cn("sidebar-nav-btn--active", tab.activeClass),
-                          disabled && "sidebar-nav-btn--disabled"
-                        )}
-                      >
-                        {isActive && (
-                          <span className={cn("absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full", tab.barColor)} />
-                        )}
-                        <span className={cn(
-                          "size-5 rounded border flex items-center justify-center shrink-0 transition-transform",
-                          isActive ? tab.iconBg : "bg-[#1a2635]/60 border-[#f1e5c6]/18"
-                        )}>
-                          <Icon className={cn("size-3", tab.iconColor)} />
-                        </span>
-                        {!railCollapsed && (
-                          <span className="hidden sm:inline truncate flex-1 text-left">{tab.label}</span>
-                        )}
-                        {count !== undefined ? (
-                          <span className={cn(
-                            "px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums bg-[#e05d4e] text-white leading-none shadow-sm",
-                            railCollapsed ? "absolute -top-0.5 right-0.5" : "hidden sm:inline-block"
-                          )}>
-                            {count}
-                          </span>
-                        ) : dot ? (
-                          <span className={cn(
-                            "size-1.5 rounded-full shrink-0",
-                            railCollapsed ? "absolute top-1 right-1" : "hidden sm:inline-block",
-                            dot
-                          )} />
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
-        </nav>
-      </aside>
-
-      {/* ── RIGHT WORKSPACE ── */}
-      <div className={cn("relative z-10 flex-1 min-w-0 min-h-0 flex flex-col", hasCombat && "hidden")}>
+      {/* ── MAIN LOBBY OR FRAMED RPG SCREEN ── */}
+      <div className={cn("relative z-10 flex flex-1 min-w-0 min-h-0 flex-col", hasCombat && "hidden")}>
         <Header
-          activeTabLabel={currentTabDef.label}
-          activeTabIcon={currentTabDef.icon}
-          activeTabColor={currentTabDef.iconColor}
+          variant={activeView === "lobby" ? "lobby" : "screen"}
+          leftSlot={renderScreenLeftSlot()}
           onRequestLogout={onRequestLogout ? handleLogoutWithAudioStop : undefined}
         />
 
-        <main className="game-content">
-          <div className="w-full max-w-[1600px] mx-auto flex-1 min-h-0 flex flex-col px-1.5 sm:px-2.5 lg:px-4 py-1 sm:py-1.5">
-            <div className={cn("tab-panel tab-bg-base", currentTabDef.tabBg)} key={activeTab}>
-              {!hasCombat && <CurrentContent />}
-            </div>
-          </div>
-        </main>
+        {activeView === "lobby" ? (
+          <RpgLobbyHub
+            onNavigate={handleNavigate}
+            onOpenOverlay={handleOpenOverlay}
+            claimableCount={claimableCount}
+          />
+        ) : (
+          <main className="game-content rpg-mode-screen flex-1 min-h-0 overflow-hidden">
+            {renderMobilePortraitSubBar()}
+            {activeView === "modes" ? (
+              <ModesHub onSelectMode={(m) => handleNavigate(m)} />
+            ) : (
+              <div className="w-full max-w-[1680px] mx-auto flex-1 min-h-0 flex flex-col px-1.5 sm:px-2.5 lg:px-4 py-1 sm:py-1.5">
+                <div
+                  className={cn("tab-panel tab-bg-base", activeMeta?.tabBg)}
+                  key={activeView === "heroes_hub" ? `heroes-${heroesSubTab}` : activeView}
+                >
+                  {!hasCombat && (
+                    <TabErrorBoundary
+                      resetKey={activeView === "heroes_hub" ? `heroes-${heroesSubTab}` : activeView}
+                      onBack={() => setActiveView("lobby")}
+                    >
+                      {renderScreenBody()}
+                    </TabErrorBoundary>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+        )}
       </div>
+
+      {/* ── LOBBY TACTICAL OVERLAYS (Zero page scroll!) ── */}
+      {!hasCombat && lobbyOverlay && (
+        <TabErrorBoundary resetKey={`overlay-${lobbyOverlay}`} onBack={() => setLobbyOverlay(null)}>
+          {lobbyOverlay === "formation" && (
+            <BattleFormationOverlay
+              initialSlot={overlaySlot}
+              onClose={() => setLobbyOverlay(null)}
+            />
+          )}
+          {lobbyOverlay === "scout" && (
+            <BattleScoutOverlay onClose={() => setLobbyOverlay(null)} />
+          )}
+          {lobbyOverlay === "synergy" && (
+            <BattleSynergyOverlay onClose={() => setLobbyOverlay(null)} />
+          )}
+        </TabErrorBoundary>
+      )}
 
       {hasCombat && <CombatScreen />}
     </div>

@@ -8,20 +8,18 @@ import { useSound } from "@/hooks/use-sound"
 import { cn } from "@/lib/utils"
 import { ChevronRight, FastForward, Sparkles } from "lucide-react"
 
-import farPovImg from "@/src/assets/images/gold_tavern_far_pov_1797165976182.jpg"
-import walkStep1Img from "@/src/assets/images/tavern_walk_step1_1797176842293.jpg"
-import walkStep2Img from "@/src/assets/images/tavern_walk_b_1797177809108.jpg"
-import walkStep3Img from "@/src/assets/images/tavern_walk_c_1797177808500.jpg"
-import approachMidImg from "@/src/assets/images/gold_tavern_approach_mid_1797162342053.jpg"
-import walkTilt1Img from "@/src/assets/images/tavern_walk_tilt1_1797176845136.jpg"
-import tiltBridgeImg from "@/src/assets/images/gold_tilt_bridge_clean.webp"
-import tableEmptyImg from "@/src/assets/images/gold_table_empty_surface_1797165980651.jpg"
-import dealerArmLeftImg from "@/src/assets/images/gold_dealer_arm_left.webp"
-import dealerArmRightImg from "@/src/assets/images/gold_dealer_arm_right.webp"
-
-import cardBackImg from "@/src/assets/images/gold_card_h_back_clean.webp"
-import cardFrontImg from "@/src/assets/images/gold_card_h_front_clean.webp"
-
+const farPovImg = "/assets/images/gold_tavern_far_pov_1797165976182.jpg"
+const walkStep1Img = "/assets/images/tavern_walk_step1_1797176842293.jpg"
+const walkStep2Img = "/assets/images/tavern_walk_b_1797177809108.jpg"
+const walkStep3Img = "/assets/images/tavern_walk_c_1797177808500.jpg"
+const approachMidImg = "/assets/images/gold_tavern_approach_mid_1797162342053.jpg"
+const walkTilt1Img = "/assets/images/tavern_walk_tilt1_1797176845136.jpg"
+const tiltBridgeImg = "/assets/images/gold_tilt_bridge_clean.webp"
+const tableEmptyImg = "/assets/images/gold_table_empty_surface_1797165980651.jpg"
+const dealerArmLeftImg = "/assets/images/gold_dealer_arm_left.webp"
+const dealerArmRightImg = "/assets/images/gold_dealer_arm_right.webp"
+const cardBackImg = "/assets/images/gold_card_h_back_clean.webp"
+const cardFrontImg = "/assets/images/gold_card_h_front_clean.webp"
 export interface GoldSingleHeroResult {
   id: string
   name: string
@@ -55,48 +53,39 @@ const GOLD_WALK_VIDEO_SRC = "/assets/gold-tavern-walk.mp4"
 
 // Fallback still keyframes (used only if video decoding fails in constrained environments)
 const WALK_FRAME_SRCS = [
-  farPovImg.src,
-  walkStep1Img.src,
-  walkStep2Img.src,
-  walkStep3Img.src,
-  approachMidImg.src,
+  farPovImg,
+  walkStep1Img,
+  walkStep2Img,
+  walkStep3Img,
+  approachMidImg,
 ] as const
 
 const INTERACTIVE_STAGE_SRCS = [
-  tableEmptyImg.src,
-  dealerArmLeftImg.src,
-  dealerArmRightImg.src,
-  cardBackImg.src,
-  cardFrontImg.src,
+  tableEmptyImg,
+  dealerArmLeftImg,
+  dealerArmRightImg,
+  cardBackImg,
+  cardFrontImg,
 ] as const
 
 let preloadedGoldOnce = false
 let preloadedVideoBlobUrl: string | null = null
-let videoPreloadPromise: Promise<string | null> | null = null
 
 function preloadGoldVideoBlob(): Promise<string | null> {
-  if (typeof window === "undefined") return Promise.resolve(null)
-  if (preloadedVideoBlobUrl) return Promise.resolve(preloadedVideoBlobUrl)
-  if (videoPreloadPromise) return videoPreloadPromise
-  videoPreloadPromise = fetch(GOLD_WALK_VIDEO_SRC)
-    .then((res) => (res.ok ? res.blob() : null))
-    .then((blob) => {
-      if (!blob || blob.size === 0) return null
-      preloadedVideoBlobUrl = URL.createObjectURL(blob)
-      return preloadedVideoBlobUrl
-    })
-    .catch(() => null)
-  return videoPreloadPromise
+  // Walk-in uses pre-decoded still frames directly (videoFallback=true),
+  // so avoid downloading the unused 1.4MB MP4 blob on every Summon tab visit.
+  return Promise.resolve(preloadedVideoBlobUrl)
 }
 
 export function preloadGoldTavernAssets(): void {
   if (typeof window === "undefined" || preloadedGoldOnce) return
   preloadedGoldOnce = true
-  for (const src of INTERACTIVE_STAGE_SRCS) {
+  for (const src of [...WALK_FRAME_SRCS, ...INTERACTIVE_STAGE_SRCS]) {
     const img = new Image()
+    img.decoding = "async"
     img.src = src
+    if (typeof img.decode === "function") img.decode().catch(() => {})
   }
-  void preloadGoldVideoBlob()
 }
 
 function decodeImageSrcs(srcs: readonly string[]): Promise<void> {
@@ -392,11 +381,27 @@ export function GoldTavernSingleReveal({
         if (!walkVideoRef.current.paused) walkVideoRef.current.pause()
       }
       if (stageShakeRef.current) stageShakeRef.current.style.transform = "none"
-      if (walkCorridorRef.current) walkCorridorRef.current.style.opacity = "0"
-      if (tiltFrame1Ref.current) tiltFrame1Ref.current.style.opacity = "0"
-      if (tiltBridgeRef.current) tiltBridgeRef.current.style.opacity = "0"
+      if (walkPovWrapRef.current) {
+        walkPovWrapRef.current.style.opacity = "0"
+        walkPovWrapRef.current.style.visibility = "hidden"
+      }
+      if (walkCorridorRef.current) {
+        walkCorridorRef.current.style.opacity = "0"
+        walkCorridorRef.current.style.visibility = "hidden"
+      }
+      if (tiltFrame1Ref.current) {
+        tiltFrame1Ref.current.style.opacity = "0"
+        tiltFrame1Ref.current.style.visibility = "hidden"
+      }
+      if (tiltBridgeRef.current) {
+        tiltBridgeRef.current.style.opacity = "0"
+        tiltBridgeRef.current.style.visibility = "hidden"
+      }
       if (tiltVeilRef.current) tiltVeilRef.current.style.opacity = "0"
-      if (deckGroupRef.current) deckGroupRef.current.style.opacity = "0"
+      if (deckGroupRef.current) {
+        deckGroupRef.current.style.opacity = "0"
+        deckGroupRef.current.style.visibility = "hidden"
+      }
       if (armLeftRef.current) armLeftRef.current.style.opacity = "0"
       if (armRightRef.current) armRightRef.current.style.opacity = "0"
       if (cardShadowRef.current) cardShadowRef.current.style.opacity = "0"
@@ -413,11 +418,11 @@ export function GoldTavernSingleReveal({
         const breathe = 1.028 + Math.sin(s * 0.36) * 0.008
         const driftX = Math.sin(s * 0.24) * 0.22 * ramp
         tableLayerRef.current.style.opacity = "1"
-        tableLayerRef.current.style.filter = "blur(7.5px)"
+        tableLayerRef.current.style.filter = "none"
         tableLayerRef.current.style.transform = `translate3d(${driftX.toFixed(3)}%, 0, 0) scale3d(${breathe.toFixed(4)}, ${breathe.toFixed(4)}, 1)`
       }
       if (tableDimRef.current) {
-        tableDimRef.current.style.opacity = "0.74"
+        tableDimRef.current.style.opacity = "0.80"
       }
       if (rarityHaloRef.current) {
         const pulse = 1 + Math.sin(s * 1.7) * 0.045
@@ -439,9 +444,9 @@ export function GoldTavernSingleReveal({
         const idlePitch = Math.sin(s * 0.88) * 2.5 * ramp
         cardFlipRef.current.style.transform = `rotateY(${idleYaw.toFixed(2)}deg) rotateX(${idlePitch.toFixed(2)}deg) scale3d(1.05, 1.05, 1)`
         if (cardSpecularRef.current) {
-          const specShift = 50 + Math.sin(s * 1.12) * 18
+          const specShift = Math.sin(s * 1.12) * 26
           cardSpecularRef.current.style.opacity = (0.28 + Math.sin(s * 1.6) * 0.08).toFixed(3)
-          cardSpecularRef.current.style.background = `linear-gradient(112deg, transparent ${Math.max(5, specShift - 24).toFixed(1)}%, rgba(255,238,202,0.44) ${specShift.toFixed(1)}%, transparent ${Math.min(95, specShift + 24).toFixed(1)}%)`
+          cardSpecularRef.current.style.transform = `translate3d(${specShift.toFixed(1)}%, 0, 0)`
         }
       }
     },
@@ -478,7 +483,7 @@ export function GoldTavernSingleReveal({
       if (videoFallbackRef.current) return
       videoFallbackRef.current = true
       setVideoFallback(true)
-      void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img.src, tiltBridgeImg.src])
+      void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img, tiltBridgeImg])
     }
 
     const tick = (now: number) => {
@@ -666,28 +671,44 @@ export function GoldTavernSingleReveal({
         const videoExitBlur = smooth3(invLerp(T_TABLE_IN_START, T_TABLE_LOCKED, t)) * 1.1
 
         if (walkPovWrapRef.current) {
+          walkPovWrapRef.current.style.visibility = walkFadeOut > 0.001 ? "visible" : "hidden"
           walkPovWrapRef.current.style.opacity = walkFadeOut > 0.001 ? "1" : "0"
-          walkPovWrapRef.current.style.filter =
-            videoExitBlur > 0.08 ? `blur(${videoExitBlur.toFixed(2)}px)` : "none"
-          walkPovWrapRef.current.style.transform = `perspective(1200px) rotateX(${tiltPitch.toFixed(2)}deg) translate3d(${povX.toFixed(3)}%, ${povY.toFixed(3)}%, 0) rotateZ(${povRoll.toFixed(3)}deg) scale3d(${scaleNow.toFixed(4)}, ${scaleNow.toFixed(4)}, 1)`
+          walkPovWrapRef.current.style.filter = "none"
+          if (!videoFallbackRef.current) {
+            walkPovWrapRef.current.style.transform = `translate3d(${povX.toFixed(3)}%, ${(povY + tiltPitch * 0.4).toFixed(3)}%, 0) rotate(${povRoll.toFixed(3)}deg) scale(${scaleNow.toFixed(4)})`
+          } else {
+            walkPovWrapRef.current.style.transform = "none"
+          }
         }
 
         if (walkLanternPulseRef.current) {
           const flicker = 0.44 + Math.sin(t * 7.8) * 0.09 + Math.sin(t * 14.3) * 0.05 + stepPulse * gaitEnv * 0.18
-          walkLanternPulseRef.current.style.opacity = clamp01(flicker * walkFadeOut).toFixed(3)
+          const lOp = clamp01(flicker * walkFadeOut)
+          walkLanternPulseRef.current.style.visibility = lOp > 0.001 ? "visible" : "hidden"
+          walkLanternPulseRef.current.style.opacity = lOp.toFixed(3)
         }
 
         if (walkEdgeVignetteRef.current) {
           const vigOp = clamp01((0.36 + stepPulse * gaitEnv * 0.24) * walkFadeOut)
+          walkEdgeVignetteRef.current.style.visibility = vigOp > 0.001 ? "visible" : "hidden"
           walkEdgeVignetteRef.current.style.opacity = vigOp.toFixed(3)
         }
       } else {
         if (walkVideoRef.current && walkVideoRef.current.playbackRate !== 1) {
           walkVideoRef.current.playbackRate = 1
         }
-        if (walkPovWrapRef.current) walkPovWrapRef.current.style.opacity = "0"
-        if (walkLanternPulseRef.current) walkLanternPulseRef.current.style.opacity = "0"
-        if (walkEdgeVignetteRef.current) walkEdgeVignetteRef.current.style.opacity = "0"
+        if (walkPovWrapRef.current) {
+          walkPovWrapRef.current.style.opacity = "0"
+          walkPovWrapRef.current.style.visibility = "hidden"
+        }
+        if (walkLanternPulseRef.current) {
+          walkLanternPulseRef.current.style.opacity = "0"
+          walkLanternPulseRef.current.style.visibility = "hidden"
+        }
+        if (walkEdgeVignetteRef.current) {
+          walkEdgeVignetteRef.current.style.opacity = "0"
+          walkEdgeVignetteRef.current.style.visibility = "hidden"
+        }
       }
 
       // =========================================================================
@@ -700,13 +721,14 @@ export function GoldTavernSingleReveal({
         if (walkCorridorRef.current) {
           const corridorCovered = smooth5(invLerp(T_TILT1_PEAK + 0.02, T_TILT1_PEAK + 0.06, t))
           const corridorOut = 1 - corridorCovered
+          walkCorridorRef.current.style.visibility = corridorOut > 0.001 ? "visible" : "hidden"
           walkCorridorRef.current.style.opacity = corridorOut.toFixed(4)
 
           if (corridorOut > 0.001) {
-            const pitchDownDeg = walkTiltEase * -4.2
             const tiltShiftY = walkTiltEase * -3.8
+            const tiltSc = 1 + walkTiltEase * 0.04
             walkCorridorRef.current.style.filter = "none"
-            walkCorridorRef.current.style.transform = `perspective(1200px) rotateX(${pitchDownDeg.toFixed(2)}deg) translate3d(${walk.swayX.toFixed(3)}%, ${(walk.bobY + tiltShiftY).toFixed(3)}%, 0) rotateZ(${walk.rollDeg.toFixed(3)}deg)`
+            walkCorridorRef.current.style.transform = `translate3d(${walk.swayX.toFixed(3)}%, ${(walk.bobY + tiltShiftY).toFixed(3)}%, 0) rotate(${walk.rollDeg.toFixed(3)}deg) scale(${tiltSc.toFixed(4)})`
 
             if (skylightShaftsRef.current) {
               const shaftOp = (0.36 + Math.sin(t * 1.1) * 0.06) * (1 - smooth5(invLerp(T_WALK_END - 0.85, T_TILT1_PEAK, t)))
@@ -729,6 +751,7 @@ export function GoldTavernSingleReveal({
               const next = idx < frameWindows.length - 1 ? frameWindows[idx + 1] : null
               const coveredByNext = next ? smooth5(invLerp(next.inEnd + 0.005, next.inEnd + 0.025, p)) : 0
               const op = clamp01(fadeIn * (1 - coveredByNext))
+              imgEl.style.visibility = op > 0.001 ? "visible" : "hidden"
               imgEl.style.opacity = op.toFixed(4)
               if (op > 0.001) {
                 const scaleEndP = next ? Math.min(1, next.inEnd + 0.025) : 1
@@ -746,13 +769,13 @@ export function GoldTavernSingleReveal({
           const t1In = smooth5(invLerp(T_TILT_START, T_TILT1_PEAK, t))
           const t1Covered = smooth5(invLerp(T_BRIDGE_LOCK + 0.02, T_BRIDGE_LOCK + 0.06, t))
           const t1Op = clamp01(t1In * (1 - t1Covered))
+          tiltFrame1Ref.current.style.visibility = t1Op > 0.001 ? "visible" : "hidden"
           tiltFrame1Ref.current.style.opacity = t1Op.toFixed(4)
           if (t1Op > 0.001) {
             const p1 = invLerp(T_TILT_START, T_BRIDGE_LOCK + 0.04, t)
-            const pitch1 = lerp(-3.5, 1.5, easeInOutCubic(p1))
             const panY1 = lerp(3.5, -5.0, easeInOutCubic(p1))
             const sc1 = lerp(1.12, 1.18, easeOutCubic(p1))
-            tiltFrame1Ref.current.style.transform = `perspective(1200px) rotateX(${pitch1.toFixed(2)}deg) translate3d(0, ${panY1.toFixed(2)}%, 0) scale3d(${sc1.toFixed(4)}, ${sc1.toFixed(4)}, 1)`
+            tiltFrame1Ref.current.style.transform = `translate3d(0, ${panY1.toFixed(2)}%, 0) scale3d(${sc1.toFixed(4)}, ${sc1.toFixed(4)}, 1)`
           }
         }
 
@@ -760,14 +783,14 @@ export function GoldTavernSingleReveal({
           const bIn = smooth5(invLerp(T_TILT1_PEAK + 0.02, T_BRIDGE_LOCK, t))
           const bCovered = smooth5(invLerp(T_TABLE_LOCKED + 0.02, T_TABLE_LOCKED + 0.06, t))
           const bOp = clamp01(bIn * (1 - bCovered))
+          tiltBridgeRef.current.style.visibility = bOp > 0.001 ? "visible" : "hidden"
           tiltBridgeRef.current.style.opacity = bOp.toFixed(4)
           if (bOp > 0.001) {
             const bp = invLerp(T_TILT1_PEAK + 0.02, T_TABLE_LOCKED, t)
-            const pitchDown = lerp(-3.5, 0, easeOutCubic(bp))
             const panY = lerp(3.5, 0, easeOutCubic(bp))
             const sc = lerp(1.12, 1.04, easeOutCubic(bp))
             tiltBridgeRef.current.style.filter = "none"
-            tiltBridgeRef.current.style.transform = `perspective(1200px) rotateX(${pitchDown.toFixed(2)}deg) translate3d(0, ${panY.toFixed(2)}%, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
+            tiltBridgeRef.current.style.transform = `translate3d(0, ${panY.toFixed(2)}%, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
           }
         }
 
@@ -783,6 +806,7 @@ export function GoldTavernSingleReveal({
       // =========================================================================
       if (tableLayerRef.current) {
         const tIn = smooth5(invLerp(T_TABLE_IN_START, T_TABLE_LOCKED, t))
+        tableLayerRef.current.style.visibility = tIn > 0.001 ? "visible" : "hidden"
         tableLayerRef.current.style.opacity = tIn.toFixed(4)
         if (tIn > 0.001) {
           const sc =
@@ -802,7 +826,8 @@ export function GoldTavernSingleReveal({
             t < T_CARD_LIFT_START
               ? entryFocusBlur
               : smooth5(invLerp(T_CARD_LIFT_START, T_FLIP_WHIP, t)) * 7.5
-          tableLayerRef.current.style.filter = rackFocus > 0.08 ? `blur(${rackFocus.toFixed(2)}px)` : "none"
+          tableLayerRef.current.style.filter = "none"
+          tableLayerRef.current.style.opacity = (tIn * (1 - Math.min(0.28, (rackFocus / 7.5) * 0.28))).toFixed(3)
           tableLayerRef.current.style.transform = `translate3d(${subtleDrift.toFixed(3)}%, 0, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
         }
       }
@@ -1013,7 +1038,7 @@ export function GoldTavernSingleReveal({
 
           cardTrackRef.current.style.transform = `translate3d(${trackX.toFixed(2)}%, ${trackY.toFixed(2)}%, 0)`
           cardMotionRef.current.style.opacity = smooth3(invLerp(0, 0.14, sp)).toFixed(4)
-          cardMotionRef.current.style.filter = speedBlur > 0.15 ? `blur(${speedBlur.toFixed(2)}px)` : "none"
+          cardMotionRef.current.style.filter = "none"
           cardMotionRef.current.style.transform = `translate3d(0, ${(-arcLift).toFixed(2)}px, 0) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1) rotateZ(${rotZ.toFixed(3)}deg)`
           cardFlipRef.current.style.transform = `rotateX(${pitchX.toFixed(2)}deg) rotateY(0deg)`
 
@@ -1057,7 +1082,7 @@ export function GoldTavernSingleReveal({
           if (cardSpecularRef.current) {
             const glint = Math.sin(lp * Math.PI)
             cardSpecularRef.current.style.opacity = (glint * 0.34).toFixed(3)
-            cardSpecularRef.current.style.background = `linear-gradient(125deg, transparent 20%, rgba(255,226,164,0.45) ${lerp(28, 72, lp).toFixed(1)}%, transparent 88%)`
+            cardSpecularRef.current.style.transform = `translate3d(${lerp(-28, 28, lp).toFixed(1)}%, 0, 0)`
           }
         } else if (t < T_CARD_CHARGE) {
           const up = invLerp(T_CARD_LIFT_START, T_CARD_CHARGE, t)
@@ -1129,7 +1154,7 @@ export function GoldTavernSingleReveal({
           const tz = fp < climaxFrac ? lerp(-22, 0, easeOutCubic(fp / climaxFrac)) : 0
           cardTrackRef.current.style.transform = "translate3d(0, 0, 0)"
           cardMotionRef.current.style.opacity = "1"
-          cardMotionRef.current.style.filter = spinBlur > 0.12 ? `blur(${spinBlur.toFixed(2)}px)` : "none"
+          cardMotionRef.current.style.filter = "none"
           cardMotionRef.current.style.transform = `translate3d(0, 0, ${tz.toFixed(2)}px) scale3d(1, 1, 1) rotateZ(${rz.toFixed(3)}deg)`
           cardFlipRef.current.style.transform = `rotateY(${yaw.toFixed(2)}deg) rotateX(${pitchX.toFixed(2)}deg) scale3d(${sc.toFixed(4)}, ${sc.toFixed(4)}, 1)`
 
@@ -1143,9 +1168,9 @@ export function GoldTavernSingleReveal({
           if (cardSpecularRef.current) {
             const rad = (yaw * Math.PI) / 180
             const glintPeak = Math.pow(Math.max(0, -Math.cos(rad)), 2) * (fp > 0.35 ? 1 : 0.25)
-            const shift = 50 + Math.sin(rad) * 35
+            const shift = Math.sin(rad) * 35
             cardSpecularRef.current.style.opacity = (glintPeak * 0.56).toFixed(3)
-            cardSpecularRef.current.style.background = `linear-gradient(112deg, transparent ${Math.max(4, shift - 22).toFixed(1)}%, rgba(255,246,216,0.62) ${shift.toFixed(1)}%, transparent ${Math.min(96, shift + 22).toFixed(1)}%)`
+            cardSpecularRef.current.style.transform = `translate3d(${shift.toFixed(1)}%, 0, 0)`
           }
         }
       }
@@ -1156,8 +1181,8 @@ export function GoldTavernSingleReveal({
     // Decode crisp native 1376x768 walk, tilt, and interactive table/card assets directly
     void decodeImageSrcs([
       ...WALK_FRAME_SRCS,
-      walkTilt1Img.src,
-      tiltBridgeImg.src,
+      walkTilt1Img,
+      tiltBridgeImg,
       ...INTERACTIVE_STAGE_SRCS,
     ]).then(() => {
       if (cancelled) return
@@ -1232,20 +1257,20 @@ export function GoldTavernSingleReveal({
       }}
       className="cath-fullscreen-root"
     >
-      {/* Portrait outer ambient fill */}
+      {/* Portrait outer ambient fill (hidden on landscape where 16:9 stage fills viewport) */}
       {!sceneErr && (
-        <img
-          src={tableEmptyImg.src}
+        <img decoding="async"
+          src={tableEmptyImg}
           alt=""
           aria-hidden
           draggable={false}
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-30 blur-2xl scale-110 pointer-events-none"
+          className="hidden portrait:block absolute inset-0 w-full h-full object-cover object-center opacity-28 scale-105 pointer-events-none"
         />
       )}
 
       {/* Stage Micro-Thump Shake Container */}
-      <div ref={stageShakeRef} className="absolute inset-0 will-change-transform">
+      <div ref={stageShakeRef} className="absolute inset-0">
         {/* True 16:9 Stage Coordinate Box */}
         <div className="tavern-stage-frame">
           <div
@@ -1254,13 +1279,14 @@ export function GoldTavernSingleReveal({
           />
 
           {/* ================================================================= */}
-          {/* LAYER GROUP 1: TRUE 60FPS VIDEO WALK-IN + HEAD-TILT (POV cadence) */}
+          {/* LAYER GROUP 1: WALK-IN + HEAD-TILT (POV cadence)                  */}
           {/* ================================================================= */}
           <div
             ref={walkPovWrapRef}
             className="absolute inset-0 will-change-transform pointer-events-none"
             style={{
               opacity: skipped ? 0 : 1,
+              visibility: skipped ? "hidden" : "visible",
               transformOrigin: "50% 56%",
               transform: "scale3d(1.07, 1.07, 1)",
             }}
@@ -1275,14 +1301,14 @@ export function GoldTavernSingleReveal({
                 onError={() => {
                   videoFallbackRef.current = true
                   setVideoFallback(true)
-                  void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img.src, tiltBridgeImg.src])
+                  void decodeImageSrcs([...WALK_FRAME_SRCS, walkTilt1Img, tiltBridgeImg])
                 }}
                 className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
                 style={{ opacity: 1 }}
               />
             )}
 
-            {/* Fallback still-image corridor & tilt (only mounted if video fails) */}
+            {/* Still-image corridor & tilt */}
             {!sceneErr && !skipped && videoFallback && (
               <>
                 <div
@@ -1291,7 +1317,7 @@ export function GoldTavernSingleReveal({
                   style={{ opacity: 1, transformOrigin: "50% 60%" }}
                 >
                   {WALK_FRAME_SRCS.map((src, idx) => (
-                    <img
+                    <img decoding="async"
                       key={src}
                       ref={(el) => {
                         walkFrameRefs.current[idx] = el
@@ -1302,39 +1328,42 @@ export function GoldTavernSingleReveal({
                       draggable={false}
                       referrerPolicy="no-referrer"
                       onError={idx === 0 ? () => setSceneErr(true) : undefined}
-                      className="absolute inset-0 w-full h-full object-cover object-center will-change-transform"
-                      style={{ opacity: idx === 0 ? 1 : 0, transformOrigin: "50% 54%" }}
+                      className="absolute inset-0 w-full h-full object-cover object-center"
+                      style={{
+                        opacity: idx === 0 ? 1 : 0,
+                        visibility: idx === 0 ? "visible" : "hidden",
+                        transformOrigin: "50% 54%",
+                      }}
                     />
                   ))}
                   <div
                     ref={skylightShaftsRef}
                     aria-hidden
-                    className="absolute left-[-6%] top-[-10%] w-[56%] h-[82%] pointer-events-none blur-xl"
+                    className="absolute left-[-6%] top-[-10%] w-[56%] h-[82%] pointer-events-none"
                     style={{
-                      opacity: 0.36,
-                      mixBlendMode: "screen",
+                      opacity: 0.32,
                       transform: "rotate(-32deg)",
                       background:
-                        "linear-gradient(180deg, rgba(162,226,236,0.30) 0%, rgba(112,188,202,0.12) 55%, transparent 92%)",
+                        "linear-gradient(180deg, rgba(162,226,236,0.28) 0%, rgba(112,188,202,0.10) 50%, transparent 88%)",
                     }}
                   />
                   <div
                     ref={bgSmoke1Ref}
                     aria-hidden
-                    className="cath-anim absolute -left-[8%] top-[34%] w-[58%] h-[42%] rounded-full pointer-events-none blur-2xl"
+                    className="cath-anim absolute -left-[8%] top-[34%] w-[58%] h-[42%] rounded-full pointer-events-none"
                     style={{
                       background:
-                        "radial-gradient(ellipse at center, rgba(132,190,198,0.18) 0%, rgba(86,138,148,0.08) 48%, transparent 76%)",
+                        "radial-gradient(ellipse at center, rgba(132,190,198,0.18) 0%, rgba(86,138,148,0.08) 45%, transparent 72%)",
                       animation: "kf-tavern-smoke 8.5s ease-in-out infinite",
                     }}
                   />
                   <div
                     ref={bgSmoke2Ref}
                     aria-hidden
-                    className="cath-anim absolute right-[6%] top-[38%] w-[46%] h-[36%] rounded-full pointer-events-none blur-2xl"
+                    className="cath-anim absolute right-[6%] top-[38%] w-[46%] h-[36%] rounded-full pointer-events-none"
                     style={{
                       background:
-                        "radial-gradient(ellipse at center, rgba(212,162,92,0.12) 0%, rgba(114,158,166,0.07) 48%, transparent 76%)",
+                        "radial-gradient(ellipse at center, rgba(212,162,92,0.12) 0%, rgba(114,158,166,0.07) 45%, transparent 72%)",
                       animation: "kf-tavern-smoke 10s ease-in-out 1.4s infinite reverse",
                     }}
                   />
@@ -1343,10 +1372,10 @@ export function GoldTavernSingleReveal({
                 <div
                   ref={tiltFrame1Ref}
                   className="absolute inset-0 will-change-transform pointer-events-none"
-                  style={{ opacity: 0, transformOrigin: "50% 50%" }}
+                  style={{ opacity: 0, visibility: "hidden", transformOrigin: "50% 50%" }}
                 >
-                  <img
-                    src={walkTilt1Img.src}
+                  <img decoding="async"
+                    src={walkTilt1Img}
                     alt=""
                     aria-hidden
                     draggable={false}
@@ -1358,10 +1387,10 @@ export function GoldTavernSingleReveal({
                 <div
                   ref={tiltBridgeRef}
                   className="absolute inset-0 will-change-transform pointer-events-none"
-                  style={{ opacity: 0, transformOrigin: "50% 50%" }}
+                  style={{ opacity: 0, visibility: "hidden", transformOrigin: "50% 50%" }}
                 >
-                  <img
-                    src={tiltBridgeImg.src}
+                  <img decoding="async"
+                    src={tiltBridgeImg}
                     alt=""
                     aria-hidden
                     draggable={false}
@@ -1381,7 +1410,6 @@ export function GoldTavernSingleReveal({
               className="absolute inset-0 pointer-events-none"
               style={{
                 opacity: 0.44,
-                mixBlendMode: "screen",
                 background:
                   "radial-gradient(circle at 72% 18%, rgba(255,192,98,0.22) 0%, rgba(220,128,36,0.08) 38%, transparent 66%), radial-gradient(circle at 14% 26%, rgba(124,202,218,0.12) 0%, transparent 48%)",
               }}
@@ -1409,11 +1437,15 @@ export function GoldTavernSingleReveal({
             <div
               ref={tableLayerRef}
               className="absolute inset-0 will-change-transform pointer-events-none"
-              style={{ opacity: skipped ? 1 : 0, transformOrigin: "50% 50%" }}
+              style={{
+                opacity: skipped ? 1 : 0,
+                visibility: skipped ? "visible" : "hidden",
+                transformOrigin: "50% 50%",
+              }}
             >
-              <img
+              <img decoding="async"
                 ref={tableSurfaceRef}
-                src={tableEmptyImg.src}
+                src={tableEmptyImg}
                 alt="Mặt bàn gỗ quán rượu"
                 draggable={false}
                 referrerPolicy="no-referrer"
@@ -1426,9 +1458,8 @@ export function GoldTavernSingleReveal({
                 aria-hidden
                 className="cath-anim absolute right-[10%] top-[-6%] w-[46%] h-[58%] rounded-full pointer-events-none"
                 style={{
-                  mixBlendMode: "screen",
                   background:
-                    "radial-gradient(circle, rgba(255,198,108,0.28) 0%, rgba(226,138,38,0.10) 48%, transparent 74%)",
+                    "radial-gradient(circle, rgba(255,198,108,0.22) 0%, rgba(226,138,38,0.08) 48%, transparent 74%)",
                   animation: skipped ? undefined : "kf-tavern-lantern 2.6s ease-in-out infinite",
                 }}
               />
@@ -1437,10 +1468,10 @@ export function GoldTavernSingleReveal({
               <div
                 ref={tableSmokeRef}
                 aria-hidden
-                className="cath-anim absolute left-[-4%] top-[2%] w-[42%] h-[36%] rounded-full pointer-events-none blur-2xl"
+                className="cath-anim absolute left-[-4%] top-[2%] w-[42%] h-[36%] rounded-full pointer-events-none"
                 style={{
                   background:
-                    "radial-gradient(ellipse at center, rgba(122,188,196,0.20) 0%, rgba(76,128,138,0.08) 52%, transparent 78%)",
+                    "radial-gradient(ellipse at center, rgba(122,188,196,0.20) 0%, rgba(76,128,138,0.08) 48%, transparent 72%)",
                   animation: skipped ? undefined : "kf-tavern-smoke 8s ease-in-out infinite",
                 }}
               />
@@ -1458,9 +1489,9 @@ export function GoldTavernSingleReveal({
                     className="tavern-oct-glass absolute inset-0"
                     style={{
                       opacity: 0,
-                      background: "rgba(4, 5, 8, 0.84)",
-                      filter: "blur(9px)",
-                      transform: "rotateX(52deg) translate3d(-6px, 14px, 0) scale3d(1.04, 1.04, 1)",
+                      background: "radial-gradient(ellipse at center, rgba(4,5,8,0.82) 30%, rgba(4,5,8,0.38) 65%, transparent 100%)",
+                      boxShadow: "0 14px 28px rgba(0,0,0,0.65)",
+                      transform: "rotateX(52deg) translate3d(-6px, 14px, 0) scale3d(1.06, 1.06, 1)",
                     }}
                   />
 
@@ -1473,14 +1504,14 @@ export function GoldTavernSingleReveal({
                           transform: `rotateX(52deg) translate3d(0, ${(-idx * 1.45).toFixed(2)}px, 0) rotateZ(${((idx % 3) - 1) * 0.45}deg)`,
                         }}
                       >
-                        <img
-                          src={cardBackImg.src}
+                        <img decoding="async"
+                          src={cardBackImg}
                           alt=""
                           draggable={false}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-fill"
                           style={{
-                            filter: idx < DECK_SLICE_COUNT - 1 ? "brightness(0.76)" : "brightness(0.98)",
+                            opacity: idx < DECK_SLICE_COUNT - 1 ? 0.88 : 1,
                           }}
                         />
                       </div>
@@ -1495,8 +1526,8 @@ export function GoldTavernSingleReveal({
                         transform: "rotateX(52deg) translate3d(0, -13px, 0)",
                       }}
                     >
-                      <img
-                        src={cardBackImg.src}
+                      <img decoding="async"
+                        src={cardBackImg}
                         alt=""
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -1511,8 +1542,8 @@ export function GoldTavernSingleReveal({
                         transform: "rotateX(52deg) translate3d(0, -14.5px, 0)",
                       }}
                     >
-                      <img
-                        src={cardBackImg.src}
+                      <img decoding="async"
+                        src={cardBackImg}
                         alt=""
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -1532,18 +1563,18 @@ export function GoldTavernSingleReveal({
                     className="absolute left-[18.2%] top-[-2.5%] w-[29.2%] will-change-transform z-20"
                     style={{ aspectRatio: "500 / 430", transformOrigin: "12% 4%", opacity: 0 }}
                   >
-                    <img
+                    <img decoding="async"
                       ref={armLeftShadowRef}
-                      src={dealerArmLeftImg.src}
+                      src={dealerArmLeftImg}
                       alt=""
                       aria-hidden
                       draggable={false}
                       referrerPolicy="no-referrer"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-                      style={{ filter: "brightness(0) blur(10px)", opacity: 0.42 }}
+                      style={{ filter: "brightness(0)", opacity: 0.24 }}
                     />
-                    <img
-                      src={dealerArmLeftImg.src}
+                    <img decoding="async"
+                      src={dealerArmLeftImg}
                       alt=""
                       aria-hidden
                       draggable={false}
@@ -1558,18 +1589,18 @@ export function GoldTavernSingleReveal({
                     className="absolute right-[17.5%] top-[-9.0%] w-[29.6%] will-change-transform z-20"
                     style={{ aspectRatio: "506 / 512", transformOrigin: "88% 8%", opacity: 0 }}
                   >
-                    <img
+                    <img decoding="async"
                       ref={armRightShadowRef}
-                      src={dealerArmRightImg.src}
+                      src={dealerArmRightImg}
                       alt=""
                       aria-hidden
                       draggable={false}
                       referrerPolicy="no-referrer"
                       className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-                      style={{ filter: "brightness(0) blur(10px)", opacity: 0.42 }}
+                      style={{ filter: "brightness(0)", opacity: 0.24 }}
                     />
-                    <img
-                      src={dealerArmRightImg.src}
+                    <img decoding="async"
+                      src={dealerArmRightImg}
                       alt=""
                       aria-hidden
                       draggable={false}
@@ -1602,7 +1633,7 @@ export function GoldTavernSingleReveal({
             aria-hidden
             className="absolute inset-0 pointer-events-none"
             style={{
-              opacity: skipped ? 0.74 : 0,
+              opacity: skipped ? 0.80 : 0,
               background: revealClimax
                 ? `radial-gradient(circle at 50% 50%, ${rarityHex}12 0%, rgba(10,13,17,0.62) 52%, rgba(5,7,10,0.90) 100%)`
                 : "radial-gradient(circle at 60% 35%, rgba(255,196,108,0.05) 0%, rgba(10,14,18,0.44) 58%, rgba(5,7,10,0.82) 100%)",
@@ -1649,7 +1680,7 @@ export function GoldTavernSingleReveal({
                   ref={(el) => {
                     dustSkidRefs.current[idx] = el
                   }}
-                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[5px] will-change-transform"
+                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full will-change-transform"
                   style={{
                     width: `${spec.size * 3.4}px`,
                     height: `${spec.size * 1.4}px`,
@@ -1696,11 +1727,10 @@ export function GoldTavernSingleReveal({
                   className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 tavern-card-size pointer-events-none will-change-transform"
                   style={{
                     opacity: 0,
-                    filter: `blur(${(idx + 1) * 2.2}px)`,
                   }}
                 >
-                  <img
-                    src={cardBackImg.src}
+                  <img decoding="async"
+                    src={cardBackImg}
                     alt=""
                     draggable={false}
                     referrerPolicy="no-referrer"
@@ -1727,8 +1757,8 @@ export function GoldTavernSingleReveal({
                     className="tavern-oct-glass absolute inset-0 pointer-events-none will-change-transform"
                     style={{
                       opacity: 0,
-                      background: "rgba(3, 4, 6, 0.86)",
-                      filter: "blur(8px)",
+                      background: "radial-gradient(ellipse at center, rgba(3,4,6,0.84) 28%, rgba(3,4,6,0.42) 66%, transparent 100%)",
+                      boxShadow: "0 12px 24px rgba(0,0,0,0.62)",
                     }}
                   />
                 )}
@@ -1762,12 +1792,12 @@ export function GoldTavernSingleReveal({
                   <div
                     className="cath-card-face"
                     style={{
-                      filter: "drop-shadow(0 16px 30px rgba(0,0,0,0.82))",
+                      boxShadow: "0 16px 30px rgba(0,0,0,0.82)",
                     }}
                   >
                     {!backErr ? (
-                      <img
-                        src={cardBackImg.src}
+                      <img decoding="async"
+                        src={cardBackImg}
                         alt="Mặt sau lá bài Quán Lữ Hành"
                         draggable={false}
                         referrerPolicy="no-referrer"
@@ -1785,12 +1815,12 @@ export function GoldTavernSingleReveal({
                   <div
                     className="cath-card-face cath-card-face--front"
                     style={{
-                      filter: `drop-shadow(0 24px 44px rgba(0,0,0,0.88)) drop-shadow(0 0 22px ${rarityHex}38)`,
+                      boxShadow: `0 24px 44px rgba(0,0,0,0.88), 0 0 22px ${rarityHex}38`,
                     }}
                   >
                     {!frontErr ? (
-                      <img
-                        src={cardFrontImg.src}
+                      <img decoding="async"
+                        src={cardFrontImg}
                         alt=""
                         aria-hidden
                         draggable={false}
@@ -1815,8 +1845,12 @@ export function GoldTavernSingleReveal({
                       />
                       <div
                         ref={cardSpecularRef}
-                        className="absolute inset-0"
-                        style={{ opacity: 0 }}
+                        className="absolute inset-y-0 -left-[55%] w-[210%] pointer-events-none"
+                        style={{
+                          opacity: 0,
+                          background:
+                            "linear-gradient(112deg, transparent 34%, rgba(255,238,202,0.52) 50%, transparent 66%)",
+                        }}
                       />
                       {!skipped && revealClimax && (
                         <div
@@ -1883,7 +1917,7 @@ export function GoldTavernSingleReveal({
                         >
                           <div className="tavern-oct-portrait w-full h-full overflow-hidden bg-[#12191c] flex items-center justify-center">
                             {result.avatarSrc && !avatarErr ? (
-                              <img
+                              <img decoding="async"
                                 src={result.avatarSrc}
                                 alt={result.name}
                                 draggable={false}
@@ -1917,7 +1951,7 @@ export function GoldTavernSingleReveal({
                         >
                           {RARITY_LABEL[result.rarity]}
                         </p>
-                        <h2 className="font-fantasy text-sm sm:text-base font-bold tracking-[0.02em] text-[#f7f0e2] leading-snug line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                        <h2 className="font-fantasy text-sm sm:text-base font-bold tracking-[0.02em] text-[#f7f0e2] leading-snug line-clamp-2 [text-shadow:0_2px_6px_rgba(0,0,0,0.9)]">
                           {result.name}
                         </h2>
                       </div>
@@ -1948,7 +1982,7 @@ export function GoldTavernSingleReveal({
             e.stopPropagation()
             handleSkipToReveal()
           }}
-          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#d6b77d]/35 bg-[#0e1417]/80 backdrop-blur-md px-4 py-2 text-xs font-medium tracking-wide text-[#efe3c6] hover:bg-[#192328]/90 transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
+          className="fixed top-4 right-4 z-40 inline-flex items-center gap-1.5 rounded-lg border border-[#d6b77d]/35 bg-[#0e1417]/92 px-4 py-2 text-xs font-medium tracking-wide text-[#efe3c6] hover:bg-[#192328] transition-colors cursor-pointer min-h-[40px] whitespace-nowrap shrink-0"
         >
           <FastForward className="size-3.5" />
           Bỏ Qua

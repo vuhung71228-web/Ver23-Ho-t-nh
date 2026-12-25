@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
-    "build": "NODE_OPTIONS='--max-old-space-size=1024' NODE_ENV=production next build",
+    "build": "RAYON_NUM_THREADS=1 NODE_OPTIONS='--max-old-space-size=1280' NODE_ENV=production next build",
     "start": "NODE_ENV=production next start -p 3000 -H 0.0.0.0",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
@@ -26,10 +26,13 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.2.0",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "9",
+    "eslint-config-next": "15.3.2",
     "postcss": "^8.5",
     "tailwindcss": "^4.2.0",
     "tw-animate-css": "1.3.3",

@@ -16,6 +16,21 @@ const nextConfig = {
   compress: true,
   // Reduce bundle size: remove source maps in production
   productionBrowserSourceMaps: false,
+  async headers() {
+    const cacheRule = [
+      {
+        key: 'Cache-Control',
+        value: 'public, max-age=2592000, stale-while-revalidate=86400',
+      },
+    ]
+    return [
+      { source: '/sprites/:path*', headers: cacheRule },
+      { source: '/vfx/:path*', headers: cacheRule },
+      { source: '/assets/:path*', headers: cacheRule },
+      { source: '/images/:path*', headers: cacheRule },
+      { source: '/audio/:path*', headers: cacheRule },
+    ]
+  },
   outputFileTracingExcludes: {
     '*': [
       './.next-dev/**/*',

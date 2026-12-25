@@ -19,6 +19,7 @@ import {
   type HeroProgressionContext,
   type SecondaryStatKey,
 } from "@/lib/game/progression"
+import { RAID_BOSS_SECOND_ACTION_SPD_RATIO } from "@/lib/game/raid-balance"
 import {
   buildFairCombatMemory,
   commitActionToTeamIntent,
@@ -31,6 +32,28 @@ import {
   isInsideApexRollout,
   type RolloutAction,
 } from "@/lib/game/engine/apex-search-ai"
+import {
+  engageAssassinDuel,
+  getExposedBacklineUids,
+  getLockedTarget,
+  getLockedTargetUid,
+  handleUnitDeathForLocks,
+  initializeTargetPins,
+  pickSkillRuleTarget,
+  syncTargetLocks,
+  tryAssassinBacklineLeap,
+} from "@/lib/game/engine/targeting"
+export {
+  engageAssassinDuel,
+  getExposedBacklineUids,
+  getLockedTarget,
+  getLockedTargetUid,
+  handleUnitDeathForLocks,
+  initializeTargetPins,
+  pickSkillRuleTarget,
+  syncTargetLocks,
+  tryAssassinBacklineLeap,
+}
 import {
   ALL_BY_ID,
   BLESSINGS,
@@ -171,6 +194,92 @@ function getStrongestPassive<K extends ItemPassive["kind"]>(
     }
   }
   return best
+}
+
+const EQUIP_SLOTS = ["weapon", "armor", "trinket"] as const
+
+function hasEquippedItem(unit: Pick<BattleUnit, "equipment"> | undefined, itemId: string): boolean {
+  const eq = unit?.equipment
+  if (!eq) return false
+  return eq.weapon === itemId || eq.armor === itemId || eq.trinket === itemId
+}
+
+function getUniquePassiveDedupeKey(ip: ItemPassive): string | null {
+  switch (ip.kind) {
+    case "execute":
+    case "edgeOfNight":
+    case "stealthOnKill":
+    case "phoenixCore":
+    case "antiBurst":
+    case "tenacity":
+    case "shieldBreaker":
+    case "grievousWounds":
+    case "autoUlt":
+    case "deathMark":
+    case "bloodPact":
+    case "cursedBlade":
+    case "percentHpBurn":
+      return ip.kind
+    case "teamAura":
+      return `teamAura:${ip.auraKind}`
+    default:
+      return null
+  }
+}
+
+function getUniquePassiveStrength(ip: ItemPassive): number {
+  switch (ip.kind) {
+    case "execute": return ip.bonus * 100 + ip.threshold * 50
+    case "edgeOfNight": return (ip.shieldPct ?? 0) * 100 + ip.stealthTurns * 15 + ip.thresholdPct * 40
+    case "stealthOnKill": return ip.stealthTurns * 20 + (ip.cdResetTurns ?? 1) * 15
+    case "phoenixCore": return ip.revivePct
+    case "antiBurst": return (1 - ip.maxSingleHitPct) * 100 + (ip.triggerShieldPct ?? 0) * 50
+    case "tenacity": return (ip.ccDurationReducePct ?? 0) + (ip.cleanOneDebuffChance ?? 0) * 50
+    case "shieldBreaker": return ip.shieldMult + (ip.bonusVsShieldPct ?? 0)
+    case "grievousWounds": return ip.antiHealPct * 100 + ip.turns * 5
+    case "autoUlt": return ip.energyPerTurn
+    case "deathMark": return ip.dmgAmp * 100 + ip.threshold * 20
+    case "bloodPact": return ip.dmgBonus * 100 - ip.hpCostPct * 50
+    case "cursedBlade": return ip.dmgMult * 100 - ip.selfDmgPct * 50
+    case "percentHpBurn": return ip.pctPerHit * 1000 + (ip.capAtkRatio ?? 0) * 10
+    case "teamAura": return ip.value + (ip.secondaryValue ?? 0) * 0.5
+    default: return 0
+  }
+}
+
+function dedupeUniqueItemPassives(rawPassives: ItemPassive[]): ItemPassive[] {
+  const bestByKey = new Map<string, { idx: number; ip: ItemPassive; strength: number }>()
+  const out: ItemPassive[] = []
+  for (const ip of rawPassives) {
+    const key = getUniquePassiveDedupeKey(ip)
+    if (!key) {
+      out.push(ip)
+      continue
+    }
+    const strength = getUniquePassiveStrength(ip)
+    const prev = bestByKey.get(key)
+    if (!prev) {
+      bestByKey.set(key, { idx: out.length, ip, strength })
+      out.push(ip)
+    } else if (strength > prev.strength) {
+      out[prev.idx] = ip
+      bestByKey.set(key, { idx: prev.idx, ip, strength })
+    }
+  }
+  return out
+}
+
+function dropAggroFromUnit(state: CombatState | undefined, target: BattleUnit, stealthTurns: number): void {
+  if (stealthTurns > 0) {
+    setTrackerVal(target, "__stealth", 1, stealthTurns)
+  }
+  target.duelOpponentUid = undefined
+  if (!state) return
+  for (const u of state.units) {
+    if (u.side === target.side) continue
+    if (u.duelOpponentUid === target.uid) u.duelOpponentUid = undefined
+    if (u.pinnedTargetUid === target.uid) u.pinnedTargetUid = undefined
+  }
 }
 
 function applyArdentHealBuff(state: CombatState | undefined, target: BattleUnit): void {
@@ -319,7 +428,7 @@ export function resolveLethalProtection(
         u.side === target.side &&
         u.hp > 0 &&
         u.uid !== target.uid &&
-        u.equipment?.weapon === "w_soulswap" &&
+        hasEquippedItem(u, "w_soulswap") &&
         !(u as any).__soulswapUsed &&
         u.hp / u.hpMax > 0.25,
     )
@@ -347,7 +456,7 @@ export function resolveLethalProtection(
       log.push({ id: uid(), text: `🔥 ${target.name} Lõi Phượng Hoàng! Hồi sống với ${Math.round(phoenix.revivePct * 100)}% HP và ${Math.round(reviveEnergyPct * 100)}% năng lượng!`, kind: "heal" })
       return
     }
-    if (target.equipment?.armor === "a_lifeanchor") {
+    if (hasEquippedItem(target, "a_lifeanchor")) {
       ;(target as any).__equipReviveUsed = true
       ;(target as any).__lifeanchorUsed = true
       target.hp = Math.max(1, Math.round(target.hpMax * 0.20))
@@ -449,15 +558,54 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
         ;(dead as any).__deathHandled = true
         handledAny = true
         state.log.push({ id: uid(), text: `💀 ${dead.name} đã ngã xuống!`, kind: "damage", targetUid: dead.uid, casterUid: killer?.uid })
+        // Assassin Duel kill momentum: reward winning the 1v1 Duel
+        if (
+          killer &&
+          killer.hp > 0 &&
+          killer.side !== dead.side &&
+          killer.role === "assassin" &&
+          dead.duelOpponentUid === killer.uid
+        ) {
+          killer.energy = Math.min(killer.energyMax, killer.energy + 20)
+          if (!hasAntiHeal(killer)) {
+            const before = killer.hp
+            const healAmt = Math.max(1, Math.round(killer.hpMax * 0.12))
+            killer.hp = Math.min(killer.hpMax, killer.hp + healAmt)
+            const actual = killer.hp - before
+            if (actual > 0) {
+              emitOnHeal(state, killer, actual)
+              state.log.push({ id: uid(), text: `🗡️ [Thắng Tay Đôi] ${killer.name} hồi ${actual} HP & +20 NL!`, kind: "heal", casterUid: killer.uid, targetUid: killer.uid })
+            }
+          }
+        }
+        handleUnitDeathForLocks(state, dead, killer, state.log)
 
         // Fire onDeath on permanently dead bearer (e.g., b_memory_of_light, p_dark_mirror)
         fireHook("onDeath", state, dead, { attacker: killer, deadUnit: dead })
 
         // Living teammates react to permanent death
         const survivors = state.units.filter(u => u.side === dead.side && u.hp > 0)
+        // Vệ Binh 3 (tank-fortress-2): Khi tank chết, hồi 15% HP cho toàn đội
+        if (dead.role === "tank") {
+          const teamTankCount = state.units.filter(u => u.side === dead.side && !u.isDummy && u.role === "tank").length
+          if (teamTankCount >= 3) {
+            for (const ally of survivors) {
+              if (!hasAntiHeal(ally)) {
+                const before = ally.hp
+                const healAmt = Math.max(1, Math.round(ally.hpMax * 0.15))
+                ally.hp = Math.min(ally.hpMax, ally.hp + healAmt)
+                const actual = ally.hp - before
+                if (actual > 0) {
+                  state.log.push({ id: uid(), text: `🛡💚 [Vệ Binh] ${dead.name} ngã xuống — hồi ${actual} HP cho ${ally.name}!`, kind: "heal", casterUid: dead.uid, targetUid: ally.uid })
+                  emitOnHeal(state, ally, actual)
+                }
+              }
+            }
+          }
+        }
         for (const ally of survivors) {
           for (const ip of ally.itemPassives) {
-            if (ip.kind === "lifeLink" && ip.pct >= 0.12 && ally.equipment?.weapon !== "w_soulswap" && !hasAntiHeal(ally)) {
+            if (ip.kind === "lifeLink" && ip.pct >= 0.12 && !hasEquippedItem(ally, "w_soulswap") && !hasAntiHeal(ally)) {
               const before = ally.hp
               const rawHeal = Math.round(ally.hpMax * ip.pct)
               ally.hp = Math.min(ally.hpMax, ally.hp + rawHeal)
@@ -468,7 +616,7 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
               }
             }
           }
-          if (ally.equipment?.weapon === "w_symbioblade") {
+          if (hasEquippedItem(ally, "w_symbioblade")) {
             const stackSt = ally.statuses.find(s => s.name === "__symbio_stacks")
             const initStats: Stats = (ally as any).__initStats ?? (ally as any).__baseStats ?? ally.stats
             if (stackSt && stackSt.value > 0) {
@@ -507,7 +655,7 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
         if (killer && killer.side !== dead.side && killer.hp > 0) {
           for (const ip of killer.itemPassives) {
             if (ip.kind === "bounty") {
-              if (killer.equipment?.weapon === "w_critstorm") continue
+              if (hasEquippedItem(killer, "w_critstorm")) continue
               const bountyKey = `__bounty_${ip.statBonus}_kills`
               const killTracker = killer.statuses.find(s => s.name === bountyKey)
               const maxKillsAllowed = ip.maxKills ?? 30
@@ -533,7 +681,7 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
                   killer.stats[ip.statBonus] = (killer.stats[ip.statBonus] || 0) + gain
                   state.log.push({ id: uid(), text: `💰 ${killer.name} nhận thưởng đầu! +${gain} ${ip.statBonus.toUpperCase()} (${currentKillCount + 1}/${maxKillsAllowed})`, kind: "status" })
                 }
-                if (killer.equipment?.trinket === "t_temporal_gem") {
+                if (hasEquippedItem(killer, "t_temporal_gem")) {
                   const prevCds = [...killer.cooldowns] as [number, number, number]
                   killer.cooldowns = killer.cooldowns.map(cd => Math.max(0, cd - 1)) as [number, number, number]
                   syncCooldownTransitions(state, killer, prevCds)
@@ -543,7 +691,18 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
               }
             }
           }
-          for (const ally of state.units.filter(u => u.side === killer.side && u.hp > 0 && u.uid !== killer.uid && u.equipment?.trinket === "t_supremacy_crown")) {
+          const stealthKill = getStrongestPassive(killer, "stealthOnKill", p => p.stealthTurns * 20 + (p.cdResetTurns ?? 1) * 15)
+          if (stealthKill) {
+            dropAggroFromUnit(state, killer, stealthKill.stealthTurns)
+            const cdCut = stealthKill.cdResetTurns ?? 1
+            if (cdCut > 0) {
+              const prevCds = [...killer.cooldowns] as [number, number, number]
+              killer.cooldowns = killer.cooldowns.map(cd => Math.max(0, cd - cdCut)) as [number, number, number]
+              syncCooldownTransitions(state, killer, prevCds)
+            }
+            state.log.push({ id: uid(), text: `🌑 ${killer.name} Dạ Ảnh Hạ Sát! Ẩn thân ${stealthKill.stealthTurns} lượt, thoát khóa mục tiêu${cdCut > 0 ? ` & -${cdCut} hồi chiêu` : ""}!`, kind: "status", targetUid: killer.uid })
+          }
+          for (const ally of state.units.filter(u => u.side === killer.side && u.hp > 0 && u.uid !== killer.uid && hasEquippedItem(u, "t_supremacy_crown"))) {
             const initStats: Stats = (ally as any).__initStats ?? (ally as any).__baseStats ?? ally.stats
             ally.stats.atk += Math.max(1, Math.round(initStats.atk * 0.03))
             ally.stats.mag += Math.max(1, Math.round(initStats.mag * 0.03))
@@ -604,13 +763,14 @@ export function syncUnitDeaths(state: CombatState, fallbackKiller?: BattleUnit):
   } finally {
     ;(state as any).__inSyncDeaths = false
     syncTeamAuraEffects(state)
+    syncTargetLocks(state)
   }
 }
 
 function emptyStats(): Stats {
   return {
     hp: 0, atk: 0, mag: 0, def: 0, res: 0,
-    spd: 0, crit: 0, critDmg: 0, acc: 0, eva: 0, lifesteal: 0,
+    spd: 0, asp: 100, cdr: 0, crit: 0, critDmg: 0, acc: 0, eva: 0, lifesteal: 0,
   }
 }
 
@@ -630,7 +790,7 @@ function multiplyStatsByPct(base: Stats, pct: Partial<Stats>): Stats {
   for (const k in pct) {
     const key = k as keyof Stats
     const mult = pct[key] || 0
-    if (key === "crit" || key === "critDmg" || key === "acc" || key === "eva" || key === "lifesteal") {
+    if (key === "asp" || key === "cdr" || key === "crit" || key === "critDmg" || key === "acc" || key === "eva" || key === "lifesteal") {
       out[key] = (out[key] || 0) + mult
     } else {
       out[key] = Math.round((out[key] || 0) * (1 + mult))
@@ -656,7 +816,7 @@ function applyModifierPool(base: Stats, pool: Partial<Stats>): Stats {
   for (const k in pool) {
     const key = k as keyof Stats
     const val = pool[key] || 0
-    if (key === "crit" || key === "critDmg" || key === "acc" || key === "eva" || key === "lifesteal") {
+    if (key === "asp" || key === "cdr" || key === "crit" || key === "critDmg" || key === "acc" || key === "eva" || key === "lifesteal") {
       out[key] = (out[key] || 0) + val
     } else {
       out[key] = Math.round((out[key] || 0) * (1 + val))
@@ -701,6 +861,32 @@ const HERO_SIGNATURE_FACTORS: Record<string, Record<BalancedCoreStatKey, number>
   return out
 })()
 
+const CORE_STAT_SET = new Set<BalancedCoreStatKey>(CORE_STAT_KEYS)
+
+type InventoryLookupIndex = {
+  byUid: Map<string, GameState["inventory"][number]>
+  rolledByItemId: Map<string, GameState["inventory"][number]>
+}
+
+const _invIndexCache = new WeakMap<GameState["inventory"], InventoryLookupIndex>()
+
+function getInventoryIndex(inventory: GameState["inventory"]): InventoryLookupIndex {
+  let cached = _invIndexCache.get(inventory)
+  if (cached) return cached
+  const byUid = new Map<string, GameState["inventory"][number]>()
+  const rolledByItemId = new Map<string, GameState["inventory"][number]>()
+  for (let idx = 0; idx < inventory.length; idx++) {
+    const entry = inventory[idx]
+    byUid.set(entry.uid, entry)
+    if ((entry.innate || entry.rolledStats || entry.rolledStatMult) && !rolledByItemId.has(entry.itemId)) {
+      rolledByItemId.set(entry.itemId, entry)
+    }
+  }
+  cached = { byUid, rolledByItemId }
+  _invIndexCache.set(inventory, cached)
+  return cached
+}
+
 // Compute final stats for an owned hero at its level + equipment (and optional progression seal)
 export function computeHeroStats(
   owned: OwnedHero,
@@ -720,13 +906,12 @@ export function computeHeroStats(
   // Step 1: Single-source-of-truth MOBA-style level growth + controlled rarity multiplier
   // Core stats (hp, atk, mag, def, res): chuẩn hóa theo vai trò, khóa tốc độ tăng cấp đồng đều mọi bậc hiếm
   // Secondary stats (crit, critDmg, spd, acc, lifesteal, eva): chỉ dùng base theo vai trò, KHÔNG tăng theo level
-  const RAW_STATS = new Set<BalancedCoreStatKey>(CORE_STAT_KEYS)
   const roleSecondaryBase = ROLE_SECONDARY_BASE[tpl.role]
   let stats: Stats = { ...emptyStats() }
   for (const key in tpl.baseStats) {
     const k = key as keyof Stats
     const base = tpl.baseStats[k] || 0
-    if (RAW_STATS.has(k as BalancedCoreStatKey)) {
+    if (CORE_STAT_SET.has(k as BalancedCoreStatKey)) {
       const ck = k as BalancedCoreStatKey
       stats[k] = computeNormalizedCoreStat(
         tpl.role,
@@ -750,6 +935,7 @@ export function computeHeroStats(
   // Snapshot base stats BEFORE gear so statMult and isPct innate scale off hero base
   const baseStatBeforeGear: Stats = { ...stats }
   const gearScale = 1 + Math.max(0, itemSynergyBonus)
+  const invIdx = inventory ? getInventoryIndex(inventory) : undefined
 
   for (const slot of ["weapon", "armor", "trinket"] as const) {
     const itemId = owned.equipment[slot]
@@ -758,10 +944,8 @@ export function computeHeroStats(
     if (!item) continue
 
     const equippedInvUid = owned.equipmentInvUid?.[slot]
-    const invEntry = inventory
-      ? (equippedInvUid
-          ? inventory.find((i) => i.uid === equippedInvUid)
-          : inventory.find((i) => i.itemId === itemId && (i.innate || i.rolledStats || i.rolledStatMult)))
+    const invEntry = invIdx
+      ? (equippedInvUid ? invIdx.byUid.get(equippedInvUid) : invIdx.rolledByItemId.get(itemId))
       : undefined
     const effectiveStats = invEntry?.rolledStats ?? item.stats
     const effectiveStatMult = invEntry?.rolledStatMult ?? item.statMult
@@ -925,14 +1109,15 @@ export function ownedToUnit(
   }
   // Passive flat modifiers are now collected into the additive pool inside
   // computeHeroStats — do NOT apply again here to avoid double-counting.
-  // Aggregate item passives from equipment
-  const itemPassives: ItemPassive[] = []
-  for (const slot of ["weapon", "armor", "trinket"] as const) {
+  // Aggregate item passives from equipment (Unique passive kinds keep only the strongest instance)
+  const rawItemPassives: ItemPassive[] = []
+  for (const slot of EQUIP_SLOTS) {
     const itemId = owned.equipment[slot]
     if (!itemId) continue
     const item = ITEMS_BY_ID[itemId]
-    if (item?.passive) itemPassives.push(item.passive)
+    if (item?.passive) rawItemPassives.push(item.passive)
   }
+  const itemPassives = dedupeUniqueItemPassives(rawItemPassives)
   const baseStatsForSynergy = { ...stats }
   const hpMax = stats.hp
   const unit = {
@@ -1311,9 +1496,16 @@ function buildEnemyTeamCandidate(stage: number): OwnedHero[] {
     if (FRONTLINE_ROLES.has(tpl.role)) frontlineCount++
   }
 
+  const hasHeavyTrueDmg = pickedTemplates.map((t) =>
+    t.skills.some((sid) => {
+      const sk = SKILLS[sid]
+      return !!sk && sk.effects.some((ef) => ef.damage?.type === "true" && ef.damage.scale >= 1.0)
+    }),
+  )
   const teamEquipment = generateEnemyTeamEquipment(
     stage,
     pickedTemplates.map((t) => t.role),
+    { hasHeavyTrueDmg },
   )
 
   const blessingBudget = getEnemyBlessingCount(stage, count)
@@ -1791,20 +1983,87 @@ export function buildCombatState(state: GameState): CombatState {
     fireHook("onBattleStart", cs, u)
   }
   syncTeamAuraEffects(cs)
+  initializeTargetPins(cs)
   return cs
 }
 
-export function computeTurnOrder(units: BattleUnit[]): string[] {
-  const alive = units.filter((u) => u.hp > 0)
-  return alive
-    .slice()
-    .sort((a, b) => {
-      const sa = effectiveSpd(a)
-      const sb = effectiveSpd(b)
-      if (sb === sa) return a.side === "player" ? -1 : 1
-      return sb - sa
-    })
-    .map((u) => u.uid)
+/**
+ * Alternating dynamic turn order shared across Campaign, PvP, Training, and Raid:
+ * - Each side's living units are ranked by live effectiveSpd descending (Raid bosses also queue a 2nd action).
+ * - The side whose fastest remaining unit has higher effectiveSpd acts first.
+ * - On an exact SPD tie, starting priority alternates fairly by round (odd → player, even → enemy).
+ * - Actions alternate between sides (player ↔ enemy) until one side has no remaining actions, then the other drains.
+ * - Rebuilt at the start of every round so mid-fight SPD buffs/debuffs reorder the next round dynamically.
+ */
+export function computeTurnOrder(units: BattleUnit[], round = 1): string[] {
+  type TurnEntry = { uid: string; spd: number; slot: number; isSecondary?: boolean }
+  const playerQueue: TurnEntry[] = []
+  const enemyQueue: TurnEntry[] = []
+
+  for (const u of units) {
+    if (u.hp <= 0) continue
+    const spd = effectiveSpd(u)
+    const entry: TurnEntry = { uid: u.uid, spd, slot: u.slotIndex ?? 0 }
+    if (u.side === "player") {
+      playerQueue.push(entry)
+    } else {
+      enemyQueue.push(entry)
+      // Raid boss acts twice per round at reduced effective speed
+      if (u.isBoss) {
+        enemyQueue.push({
+          uid: u.uid,
+          spd: Math.round(spd * RAID_BOSS_SECOND_ACTION_SPD_RATIO),
+          slot: u.slotIndex ?? 0,
+          isSecondary: true,
+        })
+      }
+    }
+  }
+
+  const bySpdDesc = (a: TurnEntry, b: TurnEntry) => {
+    if (b.spd !== a.spd) return b.spd - a.spd
+    if (Boolean(a.isSecondary) !== Boolean(b.isSecondary)) return a.isSecondary ? 1 : -1
+    if (a.slot !== b.slot) return a.slot - b.slot
+    return a.uid.localeCompare(b.uid)
+  }
+  playerQueue.sort(bySpdDesc)
+  enemyQueue.sort(bySpdDesc)
+
+  if (playerQueue.length === 0) return enemyQueue.map((e) => e.uid)
+  if (enemyQueue.length === 0) return playerQueue.map((e) => e.uid)
+
+  const pTop = playerQueue[0].spd
+  const eTop = enemyQueue[0].spd
+  let nextSide: "player" | "enemy" =
+    pTop > eTop
+      ? "player"
+      : eTop > pTop
+        ? "enemy"
+        : round % 2 === 1
+          ? "player"
+          : "enemy"
+
+  const order: string[] = []
+  let pi = 0
+  let ei = 0
+  while (pi < playerQueue.length || ei < enemyQueue.length) {
+    if (nextSide === "player") {
+      if (pi < playerQueue.length) {
+        order.push(playerQueue[pi++].uid)
+      } else if (ei < enemyQueue.length) {
+        order.push(enemyQueue[ei++].uid)
+      }
+      nextSide = "enemy"
+    } else {
+      if (ei < enemyQueue.length) {
+        order.push(enemyQueue[ei++].uid)
+      } else if (pi < playerQueue.length) {
+        order.push(playerQueue[pi++].uid)
+      }
+      nextSide = "player"
+    }
+  }
+  return order
 }
 
 export function effectiveSpd(u: BattleUnit): number {
@@ -1815,62 +2074,67 @@ export function effectiveSpd(u: BattleUnit): number {
     if (st.kind === "spdUp") spd += spd * (st.value / 100)
     if (st.kind === "spdDown") spd -= spd * (st.value / 100)
   }
-  return spd
+  return Math.max(1, spd)
+}
+
+/** Attack Speed (ASP): controls basic-attack extra hits independently from SPD. Base 100 = 1.0x. */
+export function effectiveAsp(u: BattleUnit): number {
+  let asp = typeof u.stats.asp === "number" && Number.isFinite(u.stats.asp) ? u.stats.asp : 100
+  for (const st of u.statuses) {
+    if (st.name.startsWith("__")) continue
+    if (st.kind === "aspUp") asp += asp * (st.value / 100)
+    if (st.kind === "aspDown") asp -= asp * (st.value / 100)
+  }
+  return Math.max(50, asp)
+}
+
+/** Ability Haste / Cooldown Reduction (CDR): smooth diminishing curve, decoupled from SPD. Base 0. */
+export function effectiveCdr(u: BattleUnit): number {
+  let cdr = typeof u.stats.cdr === "number" && Number.isFinite(u.stats.cdr) ? u.stats.cdr : 0
+  for (const st of u.statuses) {
+    if (st.name.startsWith("__")) continue
+    if (st.kind === "cdrUp") cdr += st.value
+    if (st.kind === "cdrDown") cdr -= st.value
+  }
+  return Math.max(-50, Math.min(200, cdr))
 }
 
 // ============================================================
-// Speed passive bonuses
+// Decoupled ASP (Attack Speed) & CDR (Ability Haste) formulas
 // ============================================================
 
 /**
- * How many cooldown turns to shave off when a skill resolves,
- * based on attacker's effective speed.
- *
- * Thresholds (effective spd → reduction applied to ALL own cooldowns after casting):
- *   spd >= 150  → -1 lượt
- *   spd >= 200  → -2 lượt
- *   spd >= 250  → -3 lượt  (cap)
+ * Smooth Ability Haste cooldown formula: CD_eff = baseCd / (1 + haste / 100).
+ * Never drops an active skill (baseCd > 0) below 1 turn to prevent infinite loops.
  */
-export function spdCooldownReduction(spd: number): number {
-  if (spd >= 250) return 3
-  if (spd >= 200) return 2
-  if (spd >= 150) return 1
-  return 0
+export function effectiveCooldownFromHaste(baseCd: number, cdrHaste: number): number {
+  if (baseCd <= 0) return 0
+  const haste = Math.max(-50, Math.min(200, cdrHaste || 0))
+  return Math.max(1, Math.round(baseCd / (1 + haste / 100)))
 }
 
 /**
- * How many EXTRA basic-attack hits a unit gets, determined
- * probabilistically from speed.
- *
- * Each extra hit has an independent chance based on (spd - 100) / 50,
- * capped at 4 extra hits (5 total).
- *   spd 100 → 0% per roll   (no extras)
- *   spd 150 → 100% first hit, then 0% second  → guaranteed 1 extra
- *   spd 200 → 200% → guaranteed 2 extras, 0% third
- *   spd 250 → 300% → guaranteed 3 extras, 0% fourth
- *   spd 300 → 400% → guaranteed 4 extras
- *
- * In practice fractional portions are kept as probabilistic:
- *   e.g. spd 170 → ratio = 1.4 → 1 guaranteed + 40% chance of 2nd
+ * Extra basic-attack hits driven strictly by ASP (Attack Speed), NOT SPD.
+ * Base ASP = 100 → 0 extra hits. Each +50 ASP adds +1 hit (fractional = probability).
+ * Hard-capped at 4 extra hits (5 total).
  */
-export function spdExtraHits(spd: number): number {
+export function aspExtraHits(asp: number): number {
   const MAX_EXTRA = 4
-  const ratio = Math.max(0, (spd - 100) / 50) // 0 at spd=100, 1.0 at 150, 4.0 at 300
-  const guaranteed = Math.min(MAX_EXTRA, Math.floor(ratio))
-  const chance = ratio - guaranteed          // fractional remainder as probability
-  const bonus = chance > 0 && Math.random() < chance ? 1 : 0
-  return Math.min(MAX_EXTRA, guaranteed + bonus)
-}
-
-/** Cuồng Đao variant — extra hits uncapped by normal 4-hit limit, hard-capped at 6 extra hits (7 total) */
-/** Cuồng Đao variant — capped at 4 extra hits (5 total) to avoid runaway SPD scaling */
-export function spdExtraHitsUncapped(spd: number): number {
-  const MAX_EXTRA = 4
-  const ratio = Math.max(0, (spd - 100) / 50)
+  const ratio = Math.max(0, (asp - 100) / 50)
   const guaranteed = Math.min(MAX_EXTRA, Math.floor(ratio))
   const chance = ratio - guaranteed
   const bonus = chance > 0 && Math.random() < chance ? 1 : 0
   return Math.min(MAX_EXTRA, guaranteed + bonus)
+}
+
+/** @deprecated Legacy alias kept only to avoid external breakages — returns 0 since SPD no longer reduces CD. */
+export function spdCooldownReduction(_spd: number): number {
+  return 0
+}
+
+/** @deprecated Legacy alias kept only to avoid external breakages — forwards to aspExtraHits. */
+export function spdExtraHits(asp: number): number {
+  return aspExtraHits(asp)
 }
 
 // ============================================================
@@ -2088,7 +2352,7 @@ function rollDamage(
 
   // Attack/dodge check — né tối đa 70% mỗi lần nhận damage (per-hit)
   // w_heartseeker & t_void_eye bypass evasion
-  const ignoresEva = Boolean(opts?.ignoreEva) || caster.equipment?.weapon === "w_heartseeker" || caster.equipment?.trinket === "t_void_eye"
+  const ignoresEva = Boolean(opts?.ignoreEva) || hasEquippedItem(caster, "w_heartseeker") || hasEquippedItem(caster, "t_void_eye")
   if (ef.type !== "true" && !ignoresEva) {
     const accDown = caster.statuses.filter(s => s.name === "__acc_down").reduce((a, s) => a + s.value, 0)
     const acc = Math.max(0, caster.stats.acc - accDown)
@@ -2118,22 +2382,22 @@ function rollDamage(
   let raw = sourceStat * ef.scale
 
   // w_heatblast: +20% magic damage vs burning target
-  if (ef.type === "magic" && caster.equipment?.weapon === "w_heatblast" && target.statuses.some(s => s.kind === "burn")) {
+  if (ef.type === "magic" && hasEquippedItem(caster, "w_heatblast") && target.statuses.some(s => s.kind === "burn")) {
     raw *= 1.20
   }
 
   // t_aether_core: +26% damage bonus while at >=72% energy
-  if (caster.equipment?.trinket === "t_aether_core" && caster.energy >= caster.energyMax * 0.72) {
+  if (hasEquippedItem(caster, "t_aether_core") && caster.energy >= caster.energyMax * 0.72) {
     raw *= 1.26
   }
 
   // t_void_eye: 25% chance +30% bonus dmg
-  if (caster.equipment?.trinket === "t_void_eye" && Math.random() < 0.25) {
+  if (hasEquippedItem(caster, "t_void_eye") && Math.random() < 0.25) {
     raw *= 1.30
   }
 
   // w_realityfracture: 25% chance to pierce all DEF/RES
-  const pierceAllDef = caster.equipment?.weapon === "w_realityfracture" && Math.random() < 0.25
+  const pierceAllDef = hasEquippedItem(caster, "w_realityfracture") && Math.random() < 0.25
 
   const casterEffRarity = caster.effectiveRarity ?? caster.rarity
   const targetEffRarity = target.effectiveRarity ?? target.rarity
@@ -2142,6 +2406,22 @@ function rollDamage(
   if ((caster.sealTiers ?? 0) >= 2) {
     const sealPotency = Math.max(0.75, 1 - ((caster.sealTiers ?? 0) - 1) * 0.08)
     raw *= sealPotency
+  }
+
+  // Stage 2: hidden role-only multipliers (isAssassinDuelHit 1.32x/+40% pen, isWarriorTankShred 1.35x/+35% pen)
+  // removed so all roles scale transparently through skills, items, targeting rules, and stat budgets.
+  // - Marksman Focus Momentum: consecutive hits on same target stack up to +24%
+  if (caster.role === "marksman" && !opts?.isAoe) {
+    const meta = caster as { __focusUid?: string; __focusStacks?: number }
+    if (meta.__focusUid === target.uid) {
+      meta.__focusStacks = Math.min(3, (meta.__focusStacks ?? 0) + 1)
+    } else {
+      meta.__focusUid = target.uid
+      meta.__focusStacks = 0
+    }
+    if (meta.__focusStacks > 0) {
+      raw *= 1 + meta.__focusStacks * 0.08
+    }
   }
 
   // Armor Pen % tự nhiên theo bậc hiếm caster — đã làm mượt trong balance-scaling.ts
@@ -2301,7 +2581,7 @@ function rollDamage(
   }
 
   // a_fortress: -20% damage taken
-  if (target.equipment?.armor === "a_fortress") {
+  if (hasEquippedItem(target, "a_fortress")) {
     raw *= 0.80
   }
   // Wave 1: generic damage reduction, stealth AoE reduction, scales-mythic low-HP DR
@@ -2323,13 +2603,17 @@ function rollDamage(
     raw *= 0.90
   }
 
+  // Global symmetric pacing lever: extends average fights from ~5–6 rounds to ~10–14 rounds
+  // while keeping hero-sheet HP numbers exact and preserving %HP shield/regen/Chiến Hỏa ratios.
+  raw *= GLOBAL_COMBAT_PACING_MULT
+
   let dmg = Math.max(1, Math.round(raw))
 
   // a_soulbond: when an ally is below 25% HP, bearer intercepts 40% of incoming damage
   if (state && dmg > 0 && target.hp / target.hpMax < 0.25) {
     const bondProtector = state.units.find(u =>
       u.side === target.side && u.hp > 0 && u.uid !== target.uid &&
-      u.equipment?.armor === "a_soulbond" && u.hp / u.hpMax > 0.25
+      hasEquippedItem(u, "a_soulbond") && u.hp / u.hpMax > 0.25
     )
     if (bondProtector) {
       const intercepted = Math.round(dmg * 0.40)
@@ -2342,7 +2626,7 @@ function rollDamage(
   }
 
   // t_reversal_mirror: absorb 50% of 1 crit per round & heal 25% of blocked dmg
-  if (isCrit && dmg > 0 && target.equipment?.trinket === "t_reversal_mirror") {
+  if (isCrit && dmg > 0 && hasEquippedItem(target, "t_reversal_mirror")) {
     const curRound = state?.round ?? 1
     if ((target as any).__reversalUsedRound !== curRound) {
       ;(target as any).__reversalUsedRound = curRound
@@ -2360,74 +2644,96 @@ function rollDamage(
     }
   }
 
-  // Shield absorb — hấp thụ damage cho đến khi khiên cạn kiệt (+ shieldBreaker)
-  const activeShields = target.statuses.filter((s) => s.kind === "shield" && s.value > 0)
-  const shieldBreaker = activeShields.length > 0
-    ? getStrongestPassive(caster, "shieldBreaker", p => p.shieldMult + (p.bonusVsShieldPct ?? 0))
-    : undefined
-  if (shieldBreaker && shieldBreaker.bonusVsShieldPct && shieldBreaker.bonusVsShieldPct > 0) {
-    dmg = Math.round(dmg * (1 + shieldBreaker.bonusVsShieldPct))
-  }
-  const shieldMult = shieldBreaker ? Math.max(1, shieldBreaker.shieldMult) : 1
-  let totalShieldAbsorbed = 0
-  for (const status of activeShields) {
-    if (dmg <= 0) break
-    const shieldHp = Math.round(target.hpMax * Math.max(0, status.value))
-    const effDmgIntoShield = Math.round(dmg * shieldMult)
-    const shieldLost = Math.min(effDmgIntoShield, shieldHp)
-    const dmgConsumed = Math.min(dmg, Math.ceil(shieldLost / shieldMult))
-    dmg -= dmgConsumed
-    totalShieldAbsorbed += shieldLost
-    status.value = Math.max(0, status.value - shieldLost / Math.max(1, target.hpMax))
-    if (status.value <= 0.001) {
-      status.value = 0
-      status.turns = 0
-      log.push({ id: uid(), text: `🛡 Khiên của ${target.name} bị phá vỡ!`, kind: "status" })
-      if (status.name === "Khiên Bình Minh" && state && caster.hp > 0 && !(target as any).__aegisRetaliating) {
-        const ret = target.statuses.find(s => s.name.startsWith("__aegis_retalia:"))
-        if (ret && ret.value > 0) {
-          target.statuses = target.statuses.filter(s => !s.name.startsWith("__aegis_retalia:"))
-          ;(target as any).__aegisRetaliating = true
-          try {
-            const retDealt = applyHookDamage(state, target, caster, ret.value, log)
-            if (retDealt > 0) {
-              log.push({ id: uid(), text: `🌅 [Phản Đòn Bình Minh] Khiên vỡ! ${caster.name} nhận ${retDealt} sát thương thật!`, kind: "damage", casterUid: target.uid, targetUid: caster.uid, dmgType: "true", dmgAmount: retDealt })
-            }
-          } finally {
-            ;(target as any).__aegisRetaliating = false
-          }
-        }
-      }
-      if (status.name === "San Hô Thần" && state && caster.hp > 0 && !(target as any).__coralRetaliating) {
-        const retVal = getTrackerVal(target, "__shield_reflect") || Math.round(target.stats.mag * 0.5)
-        if (retVal > 0) {
-          ;(target as any).__coralRetaliating = true
-          try {
-            const retDealt = applyHookDamage(state, target, caster, Math.max(1, Math.round(retVal)), log)
-            if (retDealt > 0) {
-              log.push({ id: uid(), text: `🪸 [Phản Đòn San Hô] Khiên vỡ! ${caster.name} nhận ${retDealt} sát thương!`, kind: "damage", casterUid: target.uid, targetUid: caster.uid, dmgType: "magic", dmgAmount: retDealt })
-            }
-          } finally {
-            ;(target as any).__coralRetaliating = false
-          }
-        }
-      }
-    } else if (shieldLost > 0) {
-      log.push({ id: uid(), text: `🛡 ${target.name} chặn ${shieldLost} sát thương bằng khiên!`, kind: "status" })
+  // Helper: absorb damage through a unit's own shields (+ optional shieldBreaker on target's shields)
+  const absorbUnitShields = (
+    shieldOwner: BattleUnit,
+    incoming: number,
+    recordTakenOnLogs: boolean,
+    applyShieldBreaker: boolean,
+  ): { remaining: number; shieldAbsorbed: number } => {
+    let rem = incoming
+    let totalAbsorbed = 0
+    const activeShields = shieldOwner.statuses.filter((s) => s.kind === "shield" && s.value > 0)
+    const shieldBreaker =
+      applyShieldBreaker && activeShields.length > 0
+        ? getStrongestPassive(caster, "shieldBreaker", p => p.shieldMult + (p.bonusVsShieldPct ?? 0))
+        : undefined
+    if (shieldBreaker && shieldBreaker.bonusVsShieldPct && shieldBreaker.bonusVsShieldPct > 0) {
+      rem = Math.round(rem * (1 + shieldBreaker.bonusVsShieldPct))
     }
+    const shieldMult = shieldBreaker ? Math.max(1, shieldBreaker.shieldMult) : 1
+    for (const status of activeShields) {
+      if (rem <= 0) break
+      const shieldHp = Math.round(shieldOwner.hpMax * Math.max(0, status.value))
+      const effDmgIntoShield = Math.round(rem * shieldMult)
+      const shieldLost = Math.min(effDmgIntoShield, shieldHp)
+      const dmgConsumed = Math.min(rem, Math.ceil(shieldLost / shieldMult))
+      rem -= dmgConsumed
+      totalAbsorbed += shieldLost
+      status.value = Math.max(0, status.value - shieldLost / Math.max(1, shieldOwner.hpMax))
+      if (status.value <= 0.001) {
+        status.value = 0
+        status.turns = 0
+        log.push({
+          id: uid(),
+          text: `🛡 Khiên của ${shieldOwner.name} bị phá vỡ!`,
+          kind: "status",
+          ...(recordTakenOnLogs && shieldLost > 0 ? { takenUid: shieldOwner.uid, takenAmount: shieldLost } : {}),
+        })
+        if (status.name === "Khiên Bình Minh" && state && caster.hp > 0 && !(shieldOwner as any).__aegisRetaliating) {
+          const ret = shieldOwner.statuses.find(s => s.name.startsWith("__aegis_retalia:"))
+          if (ret && ret.value > 0) {
+            shieldOwner.statuses = shieldOwner.statuses.filter(s => !s.name.startsWith("__aegis_retalia:"))
+            ;(shieldOwner as any).__aegisRetaliating = true
+            try {
+              const retDealt = applyHookDamage(state, shieldOwner, caster, ret.value, log, { dmgType: "true" })
+              if (retDealt > 0) {
+                log.push({ id: uid(), text: `🌅 [Phản Đòn Bình Minh] Khiên vỡ! ${caster.name} nhận ${retDealt} sát thương thật!`, kind: "damage", casterUid: shieldOwner.uid, targetUid: caster.uid, dmgType: "true", dmgAmount: retDealt })
+              }
+            } finally {
+              ;(shieldOwner as any).__aegisRetaliating = false
+            }
+          }
+        }
+        if (status.name === "San Hô Thần" && state && caster.hp > 0 && !(shieldOwner as any).__coralRetaliating) {
+          const retVal = getTrackerVal(shieldOwner, "__shield_reflect") || Math.round(shieldOwner.stats.mag * 0.5)
+          if (retVal > 0) {
+            ;(shieldOwner as any).__coralRetaliating = true
+            try {
+              const retDealt = applyHookDamage(state, shieldOwner, caster, Math.max(1, Math.round(retVal)), log)
+              if (retDealt > 0) {
+                log.push({ id: uid(), text: `🪸 [Phản Đòn San Hô] Khiên vỡ! ${caster.name} nhận ${retDealt} sát thương!`, kind: "damage", casterUid: shieldOwner.uid, targetUid: caster.uid, dmgType: "magic", dmgAmount: retDealt })
+              }
+            } finally {
+              ;(shieldOwner as any).__coralRetaliating = false
+            }
+          }
+        }
+      } else if (shieldLost > 0) {
+        log.push({
+          id: uid(),
+          text: `🛡 ${shieldOwner.name} chặn ${shieldLost} sát thương bằng khiên!`,
+          kind: "status",
+          ...(recordTakenOnLogs ? { takenUid: shieldOwner.uid, takenAmount: shieldLost } : {}),
+        })
+      }
+    }
+    return { remaining: rem, shieldAbsorbed: totalAbsorbed }
   }
 
+  // ── Ally redirects & Tank Intercept run BEFORE target's own shields ────
+  // So front-row Tanks protect carries' shields and don't let carry shields burn away first.
+
   // ── KSAN: Khiên Thánh — redirect damage from marked allies to Ksan ──
-  if (dmg > 0 && state) {
+  // True damage pierces shields completely and hits HP directly.
+  if (dmg > 0 && state && ef.type !== "true") {
     const redirectStatus = target.statuses.find(s => s.name === "__ksan_redirect")
     if (redirectStatus) {
-      // Find Ksan on same side
       const ksan = state.units.find(u =>
         u.side === target.side && u.hp > 0 &&
         PASSIVES[u.passiveId]?.signatureId === "ksan-batkhuat"
       )
       if (ksan && ksan.uid !== target.uid) {
-        // Absorb damage into Ksan's shield (Khiên Thánh)
         const ksanShield = ksan.statuses.find(s => s.name === "Khiên Thánh")
         if (ksanShield) {
           const shieldHp = Math.round(ksan.hpMax * Math.max(0, ksanShield.value))
@@ -2436,14 +2742,14 @@ function rollDamage(
           ksanShield.value = Math.max(0, ksanShield.value - absorb2 / ksan.hpMax)
           if (ksanShield.value <= 0) {
             ksanShield.turns = 0
-            log.push({ id: uid(), text: `💥🛡 KHIÊN THÁNH VỠ! Bức Tường Thánh của ${ksan.name} sụp đổ!`, kind: "system" })
-            // Remove redirect from all allies
+            log.push({ id: uid(), text: `💥🛡 KHIÊN THÁNH VỠ! Bức Tường Thánh của ${ksan.name} sụp đổ!`, kind: "system", ...(absorb2 > 0 ? { takenUid: ksan.uid, takenAmount: absorb2 } : {}) })
             for (const u of state.units) {
               u.statuses = u.statuses.filter(s => s.name !== "__ksan_redirect")
             }
           } else if (absorb2 > 0) {
-            log.push({ id: uid(), text: `🛡 Khiên Thánh hấp thụ ${absorb2} cho ${target.name}!`, kind: "status" })
-            dmg = 0 // fully absorbed by Ksan's shield
+            recordDamageTaken(ksan, absorb2)
+            log.push({ id: uid(), text: `🛡 Khiên Thánh hấp thụ ${absorb2} cho ${target.name}!`, kind: "status", takenUid: ksan.uid, takenAmount: absorb2 })
+            dmg = 0
           }
         }
       }
@@ -2454,7 +2760,7 @@ function rollDamage(
   if (dmg > 0 && state && target.hp / target.hpMax < 0.2) {
     const alliesWithLifeLink = state.units.filter(u =>
       u.side === target.side && u.hp > 0 && u.uid !== target.uid &&
-      u.itemPassives.some(ip => ip.kind === "lifeLink" && ip.pct >= 0.3)  // only Giáp Liên Kết Linh Hồn
+      u.itemPassives.some(ip => ip.kind === "lifeLink" && ip.pct >= 0.3)
     )
     for (const protector of alliesWithLifeLink) {
       const intercepted = Math.round(dmg * 0.7)
@@ -2464,37 +2770,60 @@ function rollDamage(
       recordDamageTaken(target, selfCost)
       protector.hp = Math.max(0, protector.hp - intercepted)
       recordDamageTaken(protector, intercepted)
-      log.push({ id: uid(), text: `🔗 [Liên Kết Linh Hồn] ${protector.name} đỡ đòn thay ${target.name}! Hấp thụ ${intercepted} sát thương!`, kind: "status" })
-      break  // only one protector
+      log.push({ id: uid(), text: `🔗 [Liên Kết Linh Hồn] ${protector.name} đỡ đòn thay ${target.name}! Hấp thụ ${intercepted} sát thương!`, kind: "status", takenUid: protector.uid, takenAmount: intercepted })
+      break
     }
   }
 
   // ── TANK INTERCEPT (Frontline Cover): symmetric protection for both Player & AI ──
-  // • Non-assassin attacks on back-row allies while front-row Tanks are alive:
-  //   front-row Tanks intercept 50% of the damage, mitigated fairly by the Tank's own DEF/RES.
-  // • Assassins bypass back-row Tank intercept (unless Taunt forces them to hit the Tank).
-  // • Attacks on front-row non-tank allies (or when only back-row Tanks remain): keep 15% intercept.
+  // • Non-assassin ST attacks on back-row allies with front-row Tanks alive: Tanks intercept 68%.
+  // • Attacks on front-row non-tank allies (or back-row Tanks remaining): Tanks intercept 28%.
+  // • AoE attacks: cap front-row Tank intercept at 20% for backline (0% for frontline).
+  // • Vệ Binh 2 (tank-intercept-1, >=2 Tanks on team): +30% extra intercept when ally < 30% HP (even vs Assassins).
   if (dmg > 0 && state && !target.isDummy && target.role !== "tank") {
-    const aliveFrontTanks = state.units.filter(u =>
-      u.side === target.side &&
-      u.hp > 0 &&
-      u.uid !== target.uid &&
-      u.role === "tank" &&
-      u.row === "front"
+    const allSideTanks = state.units.filter(u =>
+      u.side === target.side && !u.isDummy && u.role === "tank"
     )
-    const isBackRowProtected = target.row === "back" && aliveFrontTanks.length > 0 && caster.role !== "assassin"
-    const interceptors = isBackRowProtected
-      ? aliveFrontTanks
-      : (target.row === "back" && caster.role === "assassin"
-          ? []
-          : state.units.filter(u =>
-              u.side === target.side &&
-              u.hp > 0 &&
-              u.uid !== target.uid &&
-              u.role === "tank"
-            ))
-    if (interceptors.length > 0) {
-      const totalInterceptPct = isBackRowProtected ? 0.50 : 0.15
+    const aliveTanks = allSideTanks.filter(u => u.hp > 0 && u.uid !== target.uid)
+    const aliveFrontTanks = aliveTanks.filter(u => u.row === "front")
+    const hasVeBinh2 = allSideTanks.length >= 2
+    const lowHpAllyGuard = hasVeBinh2 && (target.hp / Math.max(1, target.hpMax)) < 0.30
+
+    let interceptors: BattleUnit[] = []
+    let totalInterceptPct = 0
+
+    if (opts?.isAoe) {
+      if (target.row === "back" && aliveFrontTanks.length > 0 && !target.flankExposed) {
+        interceptors = aliveFrontTanks
+        totalInterceptPct = lowHpAllyGuard ? 0.28 : 0.20
+      } else if (target.row === "back" && lowHpAllyGuard && aliveFrontTanks.length > 0) {
+        interceptors = aliveFrontTanks
+        totalInterceptPct = 0.16
+      }
+    } else if (aliveTanks.length > 0) {
+      const isBackProtectedByFront =
+        target.row === "back" &&
+        aliveFrontTanks.length > 0 &&
+        caster.role !== "assassin" &&
+        !target.flankExposed
+      if (isBackProtectedByFront) {
+        interceptors = aliveFrontTanks
+        totalInterceptPct = 0.68
+      } else if (target.row === "back" && (caster.role === "assassin" || target.flankExposed)) {
+        if (lowHpAllyGuard) {
+          interceptors = aliveFrontTanks.length > 0 ? aliveFrontTanks : aliveTanks
+          totalInterceptPct = 0.20
+        }
+      } else {
+        interceptors = aliveTanks
+        totalInterceptPct = 0.14
+      }
+      if (lowHpAllyGuard && totalInterceptPct > 0 && !(target.row === "back" && (caster.role === "assassin" || target.flankExposed))) {
+        totalInterceptPct = Math.min(0.74, totalInterceptPct + 0.14)
+      }
+    }
+
+    if (interceptors.length > 0 && totalInterceptPct > 0) {
       const perTankPct = totalInterceptPct / interceptors.length
       const calcMit = (u: BattleUnit) => {
         if (ef.type === "true" || pierceAllDef) return 1
@@ -2524,27 +2853,62 @@ function rollDamage(
         }).damageMultiplier
       }
       const targetMit = Math.max(0.1, calcMit(target))
-      for (const tank of interceptors) {
-        const rawIntercepted = Math.max(1, Math.round(dmg * perTankPct))
+      const totalIntercepted = Math.min(dmg, Math.max(1, Math.round(dmg * totalInterceptPct)))
+      let remainingPool = totalIntercepted
+      for (let idx = 0; idx < interceptors.length; idx++) {
+        const tank = interceptors[idx]
+        const rawIntercepted = idx === interceptors.length - 1
+          ? remainingPool
+          : Math.min(remainingPool, Math.max(1, Math.round(totalIntercepted / interceptors.length)))
+        remainingPool = Math.max(0, remainingPool - rawIntercepted)
+        if (rawIntercepted <= 0) continue
         const tankMit = calcMit(tank)
         const tankTaken = ef.type === "true"
           ? rawIntercepted
           : Math.max(1, Math.round(rawIntercepted * Math.min(1, tankMit / targetMit)))
-        tank.hp = Math.max(0, tank.hp - tankTaken)
+        // True damage bypasses shields completely; otherwise Tank absorbs with own shields first
+        const tankHpLost = ef.type === "true"
+          ? tankTaken
+          : absorbUnitShields(tank, tankTaken, false, false).remaining
+        if (tankHpLost > 0) {
+          ;(tank as any).__lastDamagedByUid = caster.uid
+          tank.hp = Math.max(0, tank.hp - tankHpLost)
+          if (tank.hp <= 0) {
+            resolveLethalProtection(state, tank, caster, log)
+          }
+        }
         recordDamageTaken(tank, tankTaken)
         log.push({
           id: uid(),
           text: `🛡 ${tank.name} chịu hộ ${tankTaken} sát thương cho ${target.name}! (${Math.round(perTankPct * 100)}%)`,
           kind: "status",
+          takenUid: tank.uid,
+          takenAmount: tankTaken,
         })
       }
-      const totalIntercepted = Math.round(dmg * totalInterceptPct)
       dmg = Math.max(0, dmg - totalIntercepted)
     }
   }
 
-  // ── Wave 1: naval-vanguard intercepts 30% ST dmg to back-row allies when HP > 20% ──
-  if (dmg > 0 && state && !target.isDummy && !opts?.isAoe && target.row === "back") {
+  // Target's own shield absorbs whatever damage remains after Tank/ally interception
+  // True damage pierces shields completely and hits HP directly.
+  const targetShieldResult = ef.type === "true"
+    ? { remaining: dmg, shieldAbsorbed: 0 }
+    : absorbUnitShields(target, dmg, true, true)
+  dmg = targetShieldResult.remaining
+  const totalShieldAbsorbed = targetShieldResult.shieldAbsorbed
+
+  // ── Wave 1: naval-vanguard intercepts 30% ST dmg to covered back-row allies when HP > 20% ──
+  // Does not block flank-exposed backliners or active Assassin 1v1 Duels.
+  if (
+    dmg > 0 &&
+    state &&
+    !target.isDummy &&
+    !opts?.isAoe &&
+    target.row === "back" &&
+    !target.flankExposed &&
+    target.duelOpponentUid !== caster.uid
+  ) {
     const vanguard = state.units.find(u =>
       u.side === target.side && u.hp > 0 && u.uid !== target.uid &&
       PASSIVES[u.passiveId]?.signatureId === "naval-vanguard" &&
@@ -2690,7 +3054,7 @@ function rollDamage(
   const casterEMult = caster.statuses.some(s => s.name === "__void_sovereign_penalty") ? 0.6 : 1
   caster.energy = Math.min(caster.energyMax, caster.energy + Math.round(ENERGY_ON_DEAL * casterEMult))
   // t_aether_core: damage dealt grants extra energy
-  if (dmg > 0 && caster.equipment?.trinket === "t_aether_core") {
+  if (dmg > 0 && hasEquippedItem(caster, "t_aether_core")) {
     const extraE = Math.min(25, Math.max(2, Math.round((dmg / Math.max(1, target.hpMax)) * 100 * 0.5 * casterEMult)))
     caster.energy = Math.min(caster.energyMax, caster.energy + extraE)
   }
@@ -2704,7 +3068,7 @@ function rollDamage(
     if (dmg / target.hpMax >= 0.20) {
       const guard = state.units.find(u =>
         u.side === target.side && u.hp > 0 && u.uid !== target.uid &&
-        u.equipment?.weapon === "w_guardretribute"
+        hasEquippedItem(u, "w_guardretribute")
       )
       if (guard && Math.random() < 0.50) {
         const retDmg = Math.max(1, Math.round(guard.stats.atk * 0.60))
@@ -2714,7 +3078,7 @@ function rollDamage(
         log.push({ id: uid(), text: `🔨 ${guard.name} Vệ Thần Phẫn Nộ phản kích ${caster.name} -${retDmg}!`, kind: "damage", casterUid: guard.uid, targetUid: caster.uid, dmgType: "physical", dmgAmount: retDmg })
       }
     }
-    if (target.hp > 0 && target.equipment?.weapon === "w_guardretribute" && Math.random() < 0.30) {
+    if (target.hp > 0 && hasEquippedItem(target, "w_guardretribute") && Math.random() < 0.30) {
       const retDmg = Math.max(1, Math.round(target.stats.atk * 0.70))
       ;(caster as any).__lastDamagedByUid = target.uid
       caster.hp = Math.max(0, caster.hp - retDmg)
@@ -2724,7 +3088,7 @@ function rollDamage(
   }
 
   // w_absorbhammer: gain ATK when hit (up to 8 stacks)
-  if (dmg > 0 && target.hp > 0 && target.equipment?.weapon === "w_absorbhammer") {
+  if (dmg > 0 && target.hp > 0 && hasEquippedItem(target, "w_absorbhammer")) {
     const ip = target.itemPassives.find(p => p.kind === "scalingPerTurn")
     if (ip && ip.kind === "scalingPerTurn") {
       const st = target.statuses.find(s => s.name === "__absorbhammer_stacks")
@@ -2741,7 +3105,7 @@ function rollDamage(
 
   // Item passive: thorns — Unique strongest + global 40% per-hit reflect cap (only while alive)
   ;(target as any).__hitReflectUsed = 0
-  if ((ef.type === "physical" || target.equipment?.armor === "a_fortress") && dmg > 0 && target.hp > 0) {
+  if ((ef.type === "physical" || hasEquippedItem(target, "a_fortress")) && dmg > 0 && target.hp > 0) {
     const reflectCap = Math.max(1, Math.round(dmg * 0.40))
     let reflectedSoFar = 0
     const thornsIp = getStrongestPassive(target, "thorns", p => p.pct)
@@ -2771,7 +3135,7 @@ function rollDamage(
         else caster.statuses.push({ id: uid(), kind: "__tracker", value: gwVal, turns: thornsGw.turns, name: "__anti_heal_item" })
       }
     }
-    if (ef.type === "physical" && target.hp > 0 && target.equipment?.armor === "a_ironwrath" && reflectedSoFar < reflectCap) {
+    if (ef.type === "physical" && target.hp > 0 && hasEquippedItem(target, "a_ironwrath") && reflectedSoFar < reflectCap) {
       const rawRef = Math.min(target.hpMax, Math.max(1, Math.round(dmg * 0.25)))
       const reflect = Math.min(rawRef, Math.max(0, reflectCap - reflectedSoFar))
       if (reflect > 0) {
@@ -2814,6 +3178,17 @@ function rollDamage(
       ;(target as any).__ghostVeilUsed = true
       setTrackerVal(target, "__stealth", 1, 1)
       log.push({ id: uid(), text: `👻 ${target.name} Thoát Xác! Ẩn thân 1 lượt!`, kind: "status", targetUid: target.uid })
+    }
+    const eon = getStrongestPassive(target, "edgeOfNight", p => (p.shieldPct ?? 0) * 100 + p.stealthTurns * 15 + p.thresholdPct * 40)
+    if (eon && !(target as any).__edgeOfNightUsed && target.hp / Math.max(1, target.hpMax) <= eon.thresholdPct) {
+      ;(target as any).__edgeOfNightUsed = true
+      dropAggroFromUnit(state, target, eon.stealthTurns)
+      const debuffIdx = target.statuses.findIndex(s => isDebuffStatus(s))
+      if (debuffIdx >= 0) target.statuses.splice(debuffIdx, 1)
+      if (eon.shieldPct && eon.shieldPct > 0) {
+        applyStatus(target, { kind: "shield", value: eon.shieldPct, turns: 2, name: "Màn Đêm Hộ Thể" }, log, target.uid)
+      }
+      log.push({ id: uid(), text: `🌘 ${target.name} Màn Đêm! Ẩn thân ${eon.stealthTurns} lượt, thoát khóa mục tiêu${debuffIdx >= 0 ? " & giải 1 debuff" : ""}!`, kind: "status", targetUid: target.uid })
     }
     const trapVal = getTrackerVal(target, "__trap_glacial")
     if (trapVal > 0 && caster.hp > 0 && state && !(target as any).__trapRetaliating) {
@@ -2902,7 +3277,7 @@ function healUnit(
     return
   }
   const stat = caster.stats[ef.stat as keyof Stats] || 0
-  let amt = Math.round(stat * ef.scale)
+  let amt = Math.round(stat * ef.scale * GLOBAL_COMBAT_PACING_MULT)
   // 🔥 Bỏng: giảm 40% lượng heal nhận được
   if (target.statuses.some(s => s.kind === "burn")) {
     amt = Math.round(amt * 0.6)
@@ -2994,6 +3369,20 @@ function applyStatus(target: BattleUnit, status: Omit<StatusEffect, "id">, log: 
   if (status.kind === "shield" && target.statuses.some(s => s.name === "Tử Huyệt")) {
     log.push({ id: uid(), text: `☠️ ${target.name} bị Tử Huyệt — khiên bị vô hiệu!`, kind: "status", casterUid, targetUid: target.uid })
     return
+  }
+
+  // Chiến Hỏa weakens newly applied shields by the same reduction factor as healing
+  if (status.kind === "shield" && status.value > 0) {
+    const warFire = target.statuses.find(s => s.kind === "warFire")
+    if (warFire && warFire.value > 0) {
+      const reducedVal = Math.max(0, status.value * (1 - warFire.value))
+      const beforeHp = Math.round(target.hpMax * status.value)
+      const afterHp = Math.round(target.hpMax * reducedVal)
+      status = { ...status, value: reducedVal }
+      if (afterHp < beforeHp) {
+        log.push({ id: uid(), text: `🔥⚔️ Chiến Hỏa giảm khiên ${Math.round(warFire.value * 100)}% (${beforeHp}→${afterHp})`, kind: "status", casterUid, targetUid: target.uid })
+      }
+    }
   }
 
   // tenacity: strongest tenacity reduces CC / debuff duration (non-stacking)
@@ -3100,7 +3489,7 @@ function applyOnHitProcs(caster: BattleUnit, target: BattleUnit, log: CombatLogE
   for (const ip of caster.itemPassives) {
     if (ip.kind === "onHit") {
       // w_yinyang alternates fire (burn) and ice (stun) per attack
-      if (caster.equipment?.weapon === "w_yinyang" && ip.status === "burn") {
+      if (hasEquippedItem(caster, "w_yinyang") && ip.status === "burn") {
         const isIce = Boolean((caster as any).__yinyangIce)
         ;(caster as any).__yinyangIce = !isIce
         if (isIce) {
@@ -3130,7 +3519,7 @@ function applyOnHitProcs(caster: BattleUnit, target: BattleUnit, log: CombatLogE
   if (armorBreak && Math.random() < armorBreak.chance) {
     const defDownPct = Math.round(armorBreak.pct * 100)
     applyStatus(target, { kind: "defDown", value: defDownPct, turns: 3, name: "Phá Giáp" }, log, caster.uid)
-    if (caster.equipment?.weapon === "w_nullblade" || caster.equipment?.weapon === "w_realityfracture") {
+    if (hasEquippedItem(caster, "w_nullblade") || hasEquippedItem(caster, "w_realityfracture")) {
       applyStatus(target, { kind: "resDown", value: defDownPct, turns: 3, name: "Phá Kháng" }, log, caster.uid)
     }
     log.push({ id: uid(), text: `🔨 ${caster.name} phá giáp ${target.name} -${defDownPct}% DEF (3 lượt)!`, kind: "status" })
@@ -3151,8 +3540,8 @@ function applyOnHitProcs(caster: BattleUnit, target: BattleUnit, log: CombatLogE
 
 function applyCounterstrike(attacker: BattleUnit, victim: BattleUnit, dmgDealt: number, dmgType: "physical" | "magic" | "true", log: CombatLogEntry[]) {
   if (victim.hp <= 0 || attacker.hp <= 0 || dmgDealt <= 0) return
-  if (victim.equipment?.weapon === "w_guardretribute") return
-  if (dmgType === "magic" && victim.equipment?.armor !== "a_vengeful") return
+  if (hasEquippedItem(victim, "w_guardretribute")) return
+  if (dmgType === "magic" && !hasEquippedItem(victim, "a_vengeful")) return
   const ip = getStrongestPassive(victim, "counterstrike", p => p.pct * p.chance)
   if (!ip) return
   if (Math.random() < ip.chance) {
@@ -3190,7 +3579,7 @@ function applyMirrorShield(attacker: BattleUnit, victim: BattleUnit, dmgDealt: n
   recordDamageTaken(attacker, reflect)
   log.push({ id: uid(), text: `🪞 ${victim.name} phản gương! ${attacker.name} mất ${reflect} HP!`, kind: "damage", casterUid: victim.uid, targetUid: attacker.uid, dmgType, dmgAmount: reflect })
   // a_prismatic: stun attacker when reflect exceeds threshold (35% chance)
-  if (victim.equipment?.armor === "a_prismatic" && reflect >= Math.max(300, Math.round(attacker.hpMax * 0.04)) && Math.random() < 0.35) {
+  if (hasEquippedItem(victim, "a_prismatic") && reflect >= Math.max(300, Math.round(attacker.hpMax * 0.04)) && Math.random() < 0.35) {
     applyStatus(attacker, { kind: "stun", value: 1, turns: 1, name: "Lăng Kính Choáng" }, log, victim.uid)
   }
 }
@@ -3200,9 +3589,9 @@ function applyManaShield(victim: BattleUnit, dmgDealt: number, dmgType: "physica
   for (const ip of victim.itemPassives) {
     if (ip.kind === "manaShield") {
       // t_aether_core triggers on damage dealt, not damage taken
-      if (victim.equipment?.trinket === "t_aether_core") continue
+      if (hasEquippedItem(victim, "t_aether_core")) continue
       // t_void_prism absorbs magic damage
-      if (victim.equipment?.trinket === "t_void_prism" && dmgType !== "magic") continue
+      if (hasEquippedItem(victim, "t_void_prism") && dmgType !== "magic") continue
       const capTracker = victim.statuses.find(s => s.name === "__manashield_used")
       const used = capTracker ? capTracker.value : 0
       const cap = victim.hpMax * ip.maxPct
@@ -3212,7 +3601,7 @@ function applyManaShield(victim: BattleUnit, dmgDealt: number, dmgType: "physica
       else victim.statuses.push({ id: uid(), kind: "__tracker", value: usableDmg, turns: 9999, name: "__manashield_used" })
 
       // w_painconverter: convert 20% dmg taken into bonus ATK (capped at +60% init ATK)
-      if (victim.equipment?.weapon === "w_painconverter") {
+      if (hasEquippedItem(victim, "w_painconverter")) {
         const initStats: Stats = (victim as any).__initStats ?? (victim as any).__baseStats ?? victim.stats
         const maxBonus = Math.round(initStats.atk * 0.60)
         const curBonusTracker = victim.statuses.find(s => s.name === "__painconv_atk")
@@ -3246,7 +3635,7 @@ function applyChainLightning(
   if (dmgDealt <= 0) return
   for (const ip of attacker.itemPassives) {
     if (ip.kind !== "chainLightning") continue
-    const isShardStaff = attacker.equipment?.weapon === "w_shardstaff"
+    const isShardStaff = hasEquippedItem(attacker, "w_shardstaff")
     if (isShardStaff && !fromMagicSkill) continue
     if (!isShardStaff && fromMagicSkill) continue
     if (isShardStaff && Math.random() >= 0.30) continue
@@ -3254,7 +3643,7 @@ function applyChainLightning(
     const others = state.units.filter(u => u.side !== attacker.side && u.hp > 0 && u.uid !== primaryTarget.uid)
     if (others.length === 0) continue
 
-    const isPiercingBow = attacker.equipment?.weapon === "w_piercingbow"
+    const isPiercingBow = hasEquippedItem(attacker, "w_piercingbow")
     const chosen = others.slice().sort(() => Math.random() - 0.5).slice(0, ip.targets)
 
     let mult = ip.dmgPct
@@ -3285,6 +3674,19 @@ export function performBasicAttack(
   if (attacker.isResting && attacker.range === "melee") {
     state.log.push({ id: uid(), text: `💤 ${attacker.name} đang nghỉ ngơi — không thể tấn công thường!`, kind: "info", casterUid: attacker.uid })
     return
+  }
+  const hasLockState = Boolean(
+    attacker.pinnedTargetUid || attacker.overrideTargetUid || attacker.duelOpponentUid,
+  )
+  const locked = hasLockState ? getLockedTarget(attacker, state.units) : null
+  if (locked) {
+    target = locked
+  } else {
+    const resolvedUid = resolveCombatTarget(target.uid, attacker, state.units)
+    if (resolvedUid !== target.uid) {
+      const redirected = state.units.find((u) => u.uid === resolvedUid && u.hp > 0)
+      if (redirected) target = redirected
+    }
   }
   // ── KSAN DẠNG KIẾM: AoE basic attack hits all enemies in same row ──
   const ksanPassive = PASSIVES[attacker.passiveId]
@@ -3324,14 +3726,15 @@ export function performBasicAttack(
     const eGain = attacker.statuses.some(s => s.name === "__void_sovereign_penalty") ? Math.round(ENERGY_ON_DEAL * 0.6) : ENERGY_ON_DEAL
     attacker.energy = Math.min(attacker.energyMax, attacker.energy + eGain)
     syncUnitDeaths(state, attacker)
+    syncTargetLocks(state)
     return
   }
 
-  const spd = effectiveSpd(attacker)
+  const asp = effectiveAsp(attacker)
 
-  // frenzySword: uncapped extra hits (capped at 6)
+  // frenzySword: ramps ASP (Attack Speed), completely decoupled from SPD turn order
   const frenzyPassive = attacker.itemPassives.find(ip => ip.kind === "frenzySword")
-  const extraHits = frenzyPassive ? spdExtraHitsUncapped(spd) : spdExtraHits(spd)
+  const extraHits = aspExtraHits(asp)
 
   // cursedBlade: multiply damage, deal self-damage
   const cursedBlade = attacker.itemPassives.find(ip => ip.kind === "cursedBlade")
@@ -3370,8 +3773,8 @@ export function performBasicAttack(
     const phb = getStrongestPassive(attacker, "percentHpBurn", p => p.pctPerHit)
     if (phb) {
       const capBase = Math.max(attacker.stats.atk, attacker.stats.mag, 1)
-      const cap = Math.round(capBase * (phb.capAtkRatio ?? 2.2))
-      const burnDmg = Math.max(1, Math.min(Math.round(target.hpMax * phb.pctPerHit), cap))
+      const cap = Math.round(capBase * (phb.capAtkRatio ?? 2.2) * GLOBAL_COMBAT_PACING_MULT)
+      const burnDmg = Math.max(1, Math.min(Math.round(target.hpMax * phb.pctPerHit * GLOBAL_COMBAT_PACING_MULT), cap))
       ;(target as any).__lastDamagedByUid = attacker.uid
       target.hp = Math.max(0, target.hp - burnDmg)
       recordDamageTaken(target, burnDmg)
@@ -3381,7 +3784,7 @@ export function performBasicAttack(
   }
 
   // w_critstorm: consecutive crit streak -> +crit% (properly reverted on 3rd crit & miss, no leak!)
-  if (attacker.equipment?.weapon === "w_critstorm") {
+  if (hasEquippedItem(attacker, "w_critstorm")) {
     const streakSt = attacker.statuses.find(s => s.name === "__critstorm_streak")
     const bonusSt = attacker.statuses.find(s => s.name === "__critstorm_bonus")
     const curBonus = bonusSt ? bonusSt.value : 0
@@ -3418,7 +3821,7 @@ export function performBasicAttack(
   }
 
   // w_markerbow: bonus true dmg vs bleeding target
-  if (dmg > 0 && target.hp > 0 && attacker.equipment?.weapon === "w_markerbow" && target.statuses.some(s => s.kind === "bleed")) {
+  if (dmg > 0 && target.hp > 0 && hasEquippedItem(attacker, "w_markerbow") && target.statuses.some(s => s.kind === "bleed")) {
     const markDmg = Math.min(Math.round(target.hpMax * 0.04), Math.round(attacker.stats.atk * 1.1))
     if (markDmg > 0) {
       target.hp = Math.max(0, target.hp - markDmg)
@@ -3429,7 +3832,7 @@ export function performBasicAttack(
   }
 
   // w_warlance: grant shield to lowest-HP% ally once per round
-  if (dmg > 0 && attacker.equipment?.weapon === "w_warlance" && (attacker as any).__warlanceRound !== state.round) {
+  if (dmg > 0 && hasEquippedItem(attacker, "w_warlance") && (attacker as any).__warlanceRound !== state.round) {
     ;(attacker as any).__warlanceRound = state.round
     const alliesAlive = state.units.filter(u => u.side === attacker.side && u.hp > 0)
     const lowestAlly = alliesAlive.slice().sort((a, b) => (a.hp / a.hpMax) - (b.hp / b.hpMax))[0]
@@ -3439,7 +3842,7 @@ export function performBasicAttack(
   }
 
   // w_shieldchant: 25% chance on basic attack to shield lowest-HP% ally 3%
-  if (dmg > 0 && attacker.equipment?.weapon === "w_shieldchant" && Math.random() < 0.25) {
+  if (dmg > 0 && hasEquippedItem(attacker, "w_shieldchant") && Math.random() < 0.25) {
     const alliesAlive = state.units.filter(u => u.side === attacker.side && u.hp > 0)
     const lowestAlly = alliesAlive.slice().sort((a, b) => (a.hp / a.hpMax) - (b.hp / b.hpMax))[0]
     if (lowestAlly) {
@@ -3464,7 +3867,7 @@ export function performBasicAttack(
   }
   // soulDrain (attacker steals ATK/MAG & energy once per attack action; w_spelleater is defensive only)
   const soulDrain = attacker.itemPassives.find(ip => ip.kind === "soulDrain")
-  if (soulDrain && dmg > 0 && attacker.equipment?.weapon !== "w_spelleater") {
+  if (soulDrain && dmg > 0 && !hasEquippedItem(attacker, "w_spelleater")) {
     const stealKey = soulDrain.statSteal === "mag" ? "mag" : "atk"
     if (target.stats[stealKey] > 0) {
       const baseName = `__souldrain_base_${stealKey}`
@@ -3499,12 +3902,14 @@ export function performBasicAttack(
       attacker.energy = Math.min(attacker.energyMax, attacker.energy + eSteal)
     }
   }
-  // frenzySword: gain SPD once per basic attack (capped at 280)
+  // frenzySword: gain ASP (Attack Speed) once per basic attack (capped at 300)
   if (frenzyPassive) {
-    const SPD_CAP = 280
-    if (attacker.stats.spd < SPD_CAP) {
-      attacker.stats.spd = Math.min(SPD_CAP, attacker.stats.spd + frenzyPassive.spdPerHit)
-      state.log.push({ id: uid(), text: `⚔️ ${attacker.name} Cuồng Đao! +${frenzyPassive.spdPerHit} SPD (→${Math.round(attacker.stats.spd)})`, kind: "info" })
+    const ASP_CAP = 300
+    const curAsp = typeof attacker.stats.asp === "number" ? attacker.stats.asp : 100
+    const gainAsp = frenzyPassive.aspPerHit ?? frenzyPassive.spdPerHit ?? 0
+    if (gainAsp > 0 && curAsp < ASP_CAP) {
+      attacker.stats.asp = Math.min(ASP_CAP, curAsp + gainAsp)
+      state.log.push({ id: uid(), text: `⚔️ ${attacker.name} Cuồng Đao! +${gainAsp} Tốc đánh (→${Math.round(attacker.stats.asp)})`, kind: "info" })
     }
   }
 
@@ -3535,7 +3940,7 @@ export function performBasicAttack(
     applyMirrorShield(attacker, target, dmg, firstHitType, state.log)
     applyManaShield(target, dmg, firstHitType, state.log)
     applyChainLightning(state, attacker, target, dmg, false, state.log)
-    if (firstHitType === "magic" && target.hp > 0 && target.equipment?.weapon === "w_spelleater") {
+    if (firstHitType === "magic" && target.hp > 0 && hasEquippedItem(target, "w_spelleater")) {
       const eSteal = Math.min(attacker.energy, 25)
       attacker.energy -= eSteal
       const tMult = target.statuses.some(s => s.name === "__void_sovereign_penalty") ? 0.6 : 1
@@ -3569,9 +3974,8 @@ export function performBasicAttack(
   const echoStrike = attacker.itemPassives.find(ip => ip.kind === "echoStrike")
   if (echoStrike && dmg > 0 && target.hp > 0) {
     if (echoStrike.echoDelay === 0) {
-      const wId = attacker.equipment?.weapon
-      const requiresCrit = wId === "w_twinblade" || wId === "w_twinsoul"
-      const procChance = wId === "w_phantomclone" ? 0.30 : wId === "w_echoblade_divine" ? 0.50 : (echoStrike.echoPct > 1 ? 0.50 : 1.0)
+      const requiresCrit = hasEquippedItem(attacker, "w_twinblade") || hasEquippedItem(attacker, "w_twinsoul")
+      const procChance = hasEquippedItem(attacker, "w_phantomclone") ? 0.30 : hasEquippedItem(attacker, "w_echoblade_divine") ? 0.50 : (echoStrike.echoPct > 1 ? 0.50 : 1.0)
       const echoProc = requiresCrit ? isCrit : Math.random() < procChance
       if (echoProc) {
         const echoDmg = Math.round(dmg * Math.min(echoStrike.echoPct, 0.85))
@@ -3595,13 +3999,13 @@ export function performBasicAttack(
     }
   }
 
-  // Extra hits from speed
+  // Extra hits from ASP (Attack Speed)
   if (extraHits > 0 && target.hp > 0) {
     state.log.push({
       id: uid(),
       text: frenzyPassive
-        ? `🌪️ ${attacker.name} Cuồng Đao — thêm ${extraHits} đòn! (SPD: ${Math.round(effectiveSpd(attacker))})`
-        : `💨 ${attacker.name} tốc độ cao — đánh thêm ${extraHits} đòn! (Tốc độ: ${Math.round(spd)})`,
+        ? `🌪️ ${attacker.name} Cuồng Đao — thêm ${extraHits} đòn! (Tốc đánh: ${Math.round(asp)})`
+        : `⚡ ${attacker.name} tốc đánh cao — đánh thêm ${extraHits} đòn! (Tốc đánh: ${Math.round(asp)})`,
       kind: "info",
     })
     for (let i = 0; i < extraHits; i++) {
@@ -3632,7 +4036,11 @@ export function performBasicAttack(
       }
     }
   }
+  if (attacker.role === "assassin" && target.row === "back" && attacker.hp > 0 && target.hp > 0) {
+    engageAssassinDuel(state, attacker, target, state.log)
+  }
   syncUnitDeaths(state, attacker)
+  syncTargetLocks(state)
 }
 
 /**
@@ -3666,6 +4074,7 @@ export function performRowChange(
       kind: "info",
       casterUid: unit.uid,
     })
+    syncTargetLocks(state)
     return { ok: true }
   } else {
     // unit.row === "front" — xuống hàng sau
@@ -3708,6 +4117,7 @@ export function performRowChange(
         casterUid: unit.uid,
       })
     }
+    syncTargetLocks(state)
     return { ok: true }
   }
 }
@@ -3779,14 +4189,45 @@ export function performSkill(
   let targets: BattleUnit[] = []
   switch (skill.targeting) {
     case "enemy": {
-      const picked = primaryTargetUid
-        ? state.units.filter((u) => u.uid === primaryTargetUid && u.hp > 0)
-        : enemies.length ? [enemies[0]] : []
-      const visible = enemies.filter(u => !u.statuses.some(s => s.name === "__stealth"))
-      if (picked.length > 0 && picked[0].statuses.some(s => s.name === "__stealth") && visible.length > 0) {
-        targets = [visible[0]]
+      const ruleTarget =
+        !isEcho && skill.targetRule
+          ? pickSkillRuleTarget(state, caster, skill.targetRule)
+          : null
+      const isOffensiveSt = (skill.effects ?? []).some(
+        (ef) =>
+          Boolean(ef.damage) ||
+          (ef.status && ef.status.kind !== "shield" && ef.status.kind !== "atkUp" && ef.status.kind !== "defUp" && ef.status.kind !== "resUp" && ef.status.kind !== "spdUp"),
+      )
+      const leapedTarget =
+        !ruleTarget && !isEcho && !opts?.isFreeProc && caster.role === "assassin" && isOffensiveSt
+          ? tryAssassinBacklineLeap(state, caster, state.log)
+          : null
+      const hasLockState = Boolean(
+        caster.pinnedTargetUid || caster.overrideTargetUid || caster.duelOpponentUid,
+      )
+      if (ruleTarget && ruleTarget.hp > 0) {
+        targets = [ruleTarget]
+        if (caster.role === "assassin" && ruleTarget.row === "back") {
+          engageAssassinDuel(state, caster, ruleTarget, state.log)
+        }
+      } else if (leapedTarget && leapedTarget.hp > 0) {
+        targets = [leapedTarget]
+      } else if (hasLockState) {
+        const locked = getLockedTarget(caster, state.units)
+        targets = locked ? [locked] : []
       } else {
-        targets = picked
+        const resolvedPrimaryUid = primaryTargetUid
+          ? resolveCombatTarget(primaryTargetUid, caster, state.units)
+          : null
+        const picked = resolvedPrimaryUid
+          ? state.units.filter((u) => u.uid === resolvedPrimaryUid && u.hp > 0)
+          : enemies.length ? [enemies[0]] : []
+        const visible = enemies.filter(u => !u.statuses.some(s => s.name === "__stealth"))
+        if (picked.length > 0 && picked[0].statuses.some(s => s.name === "__stealth") && visible.length > 0) {
+          targets = [visible[0]]
+        } else {
+          targets = picked
+        }
       }
       break
     }
@@ -3816,6 +4257,14 @@ export function performSkill(
 
   let specialHandled = false
   let customCdOverride: number | null = null
+  const skillEnemiesHpBefore = new Map(enemies.map(e => [e.uid, e.hp]))
+  const resolveAdaptiveDamageSpec = (efDmg: NonNullable<SkillEffect["damage"]>): NonNullable<SkillEffect["damage"]> => {
+    if (!skill.adaptive) return efDmg
+    if ((caster.stats.mag || 0) > (caster.stats.atk || 0)) {
+      return { ...efDmg, stat: "mag", type: efDmg.type === "true" ? "true" : "magic" }
+    }
+    return { ...efDmg, stat: "atk", type: efDmg.type === "true" ? "true" : "physical" }
+  }
 
   // ── KSAN Special Skill Overrides ──────────────────────────────────────
   const ksanPassiveCheck = PASSIVES[caster.passiveId]
@@ -3852,8 +4301,14 @@ export function performSkill(
       state.log.push({ id: uid(), text: `🛡 ${caster.name} Bức Tường Phòng Hộ — buff ${buffTargets.length} đồng đội yếu nhất +60% DEF +30% EVA (3 lượt)!`, kind: "status" })
     } else if (skill.id === "ksanKhienThanh") {
       specialHandled = true
-      const shieldVal = Math.round(caster.hpMax * 0.6)
-      caster.statuses.push({ id: uid(), kind: "shield", value: 0.6, turns: 3, name: "Khiên Thánh" })
+      const warFire = caster.statuses.find(s => s.kind === "warFire")
+      const wfFactor = warFire && warFire.value > 0 ? Math.max(0, 1 - warFire.value) : 1
+      const shieldPct = 0.6 * wfFactor
+      const shieldVal = Math.round(caster.hpMax * shieldPct)
+      if (wfFactor < 1) {
+        state.log.push({ id: uid(), text: `🔥⚔️ Chiến Hỏa giảm khiên ${Math.round((1 - wfFactor) * 100)}% (${Math.round(caster.hpMax * 0.6)}→${shieldVal})`, kind: "status", casterUid: caster.uid, targetUid: caster.uid })
+      }
+      caster.statuses.push({ id: uid(), kind: "shield", value: shieldPct, turns: 3, name: "Khiên Thánh" })
       for (const ally of allies) {
         if (ally.uid !== caster.uid) {
           ally.statuses.push({ id: uid(), kind: "__tracker", value: 1, turns: 3, name: "__ksan_redirect" })
@@ -4015,10 +4470,15 @@ export function performSkill(
     specialHandled = true
     const isOtto = caster.templateId === "h_otto"
     const defScale = isOtto ? 1.0 : 1.0
-    const reflectPct = isOtto ? 10 : 25
-    const selfShield = isOtto ? 0.08 : 0.3
-    const selfDefUp = isOtto ? 25 : 50
-    const dmgTarget = enemies.find(e => e.statuses.some(s => s.kind === "taunt" && s.turns > 0)) ?? enemies[0]
+    const reflectPct = isOtto ? 10 : 12
+    const selfShield = isOtto ? 0.08 : 0.16
+    const selfDefUp = isOtto ? 25 : 22
+    const hasLockState = Boolean(
+      caster.pinnedTargetUid || caster.overrideTargetUid || caster.duelOpponentUid,
+    )
+    const dmgTarget = hasLockState
+      ? getLockedTarget(caster, state.units)
+      : (enemies.find(e => e.statuses.some(s => s.kind === "taunt" && s.turns > 0)) ?? enemies[0])
     if (dmgTarget && dmgTarget.hp > 0) {
       const { dmg: skillDmg } = rollDamage(caster, dmgTarget, { scale: defScale * scaleMult, stat: "def", type: "physical" }, state.log, state)
       applyOnHitProcs(caster, dmgTarget, state.log)
@@ -4030,8 +4490,15 @@ export function performSkill(
     }
     applyStatus(caster, { kind: "shield", value: selfShield, turns: 3, name: "Khiên Thép" }, state.log, caster.uid)
     applyStatus(caster, { kind: "defUp", value: selfDefUp, turns: 3, name: "Cường Phòng" }, state.log, caster.uid)
+    const allyAlreadyTaunting = state.units.some(
+      u => u.side === caster.side && u.hp > 0 && u.uid !== caster.uid && u.statuses.some(s => s.kind === "taunt" && s.turns > 0),
+    )
+    const grantedTaunt = caster.role === "tank" && !allyAlreadyTaunting
+    if (grantedTaunt) {
+      applyStatus(caster, { kind: "taunt", value: 1, turns: 1, name: "Khiêu Khích" }, state.log, caster.uid)
+    }
     setTrackerVal(caster, "__thorn_reflect", reflectPct, 3)
-    state.log.push({ id: uid(), text: `🛡️ ${caster.name} Thành Thép — phản ${reflectPct}% sát thương nhận trong 3 lượt!`, kind: "status", casterUid: caster.uid, targetUid: caster.uid })
+    state.log.push({ id: uid(), text: `🛡️ ${caster.name} Thành Thép — phản ${reflectPct}% sát thương nhận trong 3 lượt${grantedTaunt ? " & Khiêu Khích 1 lượt!" : "!"}`, kind: "status", casterUid: caster.uid, targetUid: caster.uid })
   } else if (!specialHandled && skill.id === "taunt") {
     specialHandled = true
     const isOtto = caster.templateId === "h_otto"
@@ -4056,13 +4523,14 @@ export function performSkill(
       dmgOpts?: { bonusCrit?: number; ignoreEva?: boolean; isAoe?: boolean },
     ): { dmg: number; isCrit: boolean } => {
       if (t.hp <= 0) return { dmg: 0, isCrit: false }
-      const res = rollDamage(caster, t, { ...efDmg, scale: efDmg.scale * scaleMult }, state.log, state, dmgOpts)
+      const adapted = resolveAdaptiveDamageSpec(efDmg)
+      const res = rollDamage(caster, t, { ...adapted, scale: adapted.scale * scaleMult }, state.log, state, dmgOpts)
       applyOnHitProcs(caster, t, state.log)
       if (res.dmg > 0) {
-        applyCounterstrike(caster, t, res.dmg, efDmg.type, state.log)
-        applyMirrorShield(caster, t, res.dmg, efDmg.type, state.log)
-        applyManaShield(t, res.dmg, efDmg.type, state.log)
-        if (efDmg.type === "magic") {
+        applyCounterstrike(caster, t, res.dmg, adapted.type, state.log)
+        applyMirrorShield(caster, t, res.dmg, adapted.type, state.log)
+        applyManaShield(t, res.dmg, adapted.type, state.log)
+        if (adapted.type === "magic") {
           applyChainLightning(state, caster, t, res.dmg, true, state.log)
         }
       }
@@ -4093,6 +4561,7 @@ export function performSkill(
         if (t.hp > 0) {
           applyStatus(t, { kind: "defDown", value: 35, turns: 2, name: "Dấu Tử Thần" }, state.log, caster.uid)
           applyStatus(t, { kind: "resDown", value: 35, turns: 2, name: "Dấu Tử Thần" }, state.log, caster.uid)
+          setTrackerVal(t, "__anti_heal_pct", 50, 2)
           if (isEvo) applyStatus(t, { kind: "bleed", value: 85, turns: 2, name: "Tử Ấn Đoạn Mệnh" }, state.log, caster.uid)
         }
       }
@@ -4161,7 +4630,7 @@ export function performSkill(
           const pctHp = Math.min(0.05, 0.01 + extraSteps * 0.005)
           const cap = Math.max(1, Math.round(caster.stats.atk * 2.5))
           const bonusTrue = Math.max(1, Math.min(cap, Math.round(t.hpMax * pctHp)))
-          const dealt = applyHookDamage(state, caster, t, bonusTrue, state.log)
+          const dealt = applyHookDamage(state, caster, t, bonusTrue, state.log, { dmgType: "true" })
           if (dealt > 0) {
             state.log.push({ id: uid(), text: `⚔️ ${caster.name} Đại Trảm Hủy Diệt — gây thêm ${dealt} True Damage (${(pctHp * 100).toFixed(1)}% HP)!`, kind: "damage", casterUid: caster.uid, targetUid: t.uid, dmgType: "true", dmgAmount: dealt })
           }
@@ -4325,7 +4794,7 @@ export function performSkill(
         if (t.hp > 0) {
           const cap = Math.max(1, (caster.stats.def || 0) * 2)
           const extra = Math.max(1, Math.min(cap, Math.round(t.hpMax * 0.04)))
-          const dealt = applyHookDamage(state, caster, t, extra, state.log)
+          const dealt = applyHookDamage(state, caster, t, extra, state.log, { dmgType: "true" })
           if (dealt > 0) {
             state.log.push({ id: uid(), text: `⚓💥 ${caster.name} Húc Tàu Tử Thần — xuyên giáp thêm ${dealt} True Damage!`, kind: "damage", casterUid: caster.uid, targetUid: t.uid, dmgType: "true", dmgAmount: dealt })
           }
@@ -4440,7 +4909,10 @@ export function performSkill(
       for (const e of enemies) {
         const hasPoison = e.statuses.some(s => s.kind === "poison")
         applySkillHit(e, { scale: hasPoison ? 5.25 * 1.35 : 5.25, stat: "mag", type: "magic" }, { isAoe: true })
-        if (e.hp > 0) applyStatus(e, { kind: "poison", value: poisonVal, turns: 3, name: "Đại Dịch" }, state.log, caster.uid)
+        if (e.hp > 0) {
+          applyStatus(e, { kind: "poison", value: poisonVal, turns: 3, name: "Đại Dịch" }, state.log, caster.uid)
+          setTrackerVal(e, "__anti_heal_pct", 50, 3)
+        }
       }
     } else if (skill.id === "blightDetonation") {
       specialHandled = true
@@ -4454,7 +4926,7 @@ export function performSkill(
           setTrackerVal(t, "__anti_heal_pct", 50, 2)
           if (existingPoisons.length > 0) {
             const pBase = Math.round(Math.max(existingPoisons[0].value, Math.round(caster.stats.mag * 0.18)) * 1.5)
-            const dealt = applyHookDamage(state, caster, t, pBase, state.log)
+            const dealt = applyHookDamage(state, caster, t, pBase, state.log, { dmgType: "true" })
             if (dealt > 0) {
               state.log.push({ id: uid(), text: `☣️💥 ${caster.name} Bùng Phát Ô Uế kích nổ Độc gây ${dealt} True Damage!`, kind: "damage", casterUid: caster.uid, targetUid: t.uid, dmgType: "true", dmgAmount: dealt })
             }
@@ -4665,6 +5137,8 @@ export function performSkill(
   if (!specialHandled) {
     for (const ef of skill.effects) {
       if (ef.damage) {
+        const adapted = resolveAdaptiveDamageSpec(ef.damage)
+        const dmgSpec = { ...adapted, scale: adapted.scale * scaleMult }
         const hits = ef.damage.hits || 1
         for (let i = 0; i < hits; i++) {
           for (const t of targets) {
@@ -4672,17 +5146,17 @@ export function performSkill(
             const { dmg: skillDmg } = rollDamage(
               caster,
               t,
-              { ...ef.damage, scale: ef.damage.scale * scaleMult },
+              dmgSpec,
               state.log,
               state,
               { isAoe: skill.targeting === "all-enemies" },
             )
             applyOnHitProcs(caster, t, state.log)
             if (skillDmg > 0) {
-              applyCounterstrike(caster, t, skillDmg, ef.damage.type, state.log)
-              applyMirrorShield(caster, t, skillDmg, ef.damage.type, state.log)
-              applyManaShield(t, skillDmg, ef.damage.type, state.log)
-              if (caster.equipment?.weapon === "w_loopstaff" && i === 0 && t.hp > 0) {
+              applyCounterstrike(caster, t, skillDmg, adapted.type, state.log)
+              applyMirrorShield(caster, t, skillDmg, adapted.type, state.log)
+              applyManaShield(t, skillDmg, adapted.type, state.log)
+              if (hasEquippedItem(caster, "w_loopstaff") && i === 0 && t.hp > 0) {
                 t.statuses.push({
                   id: uid(),
                   kind: "__tracker",
@@ -4690,12 +5164,12 @@ export function performSkill(
                   turns: 2,
                   name: "__delayed_echo",
                   appliedBy: caster.uid,
-                  dmgType: ef.damage.type,
+                  dmgType: adapted.type,
                 })
               }
-              if (i === 0 && ef.damage.type === "magic") {
+              if (i === 0 && adapted.type === "magic") {
                 applyChainLightning(state, caster, t, skillDmg, true, state.log)
-                if (t.hp > 0 && t.equipment?.weapon === "w_spelleater") {
+                if (t.hp > 0 && hasEquippedItem(t, "w_spelleater")) {
                   const eSteal = Math.min(caster.energy, 25)
                   caster.energy -= eSteal
                   const tMult = t.statuses.some(s => s.name === "__void_sovereign_penalty") ? 0.6 : 1
@@ -4739,6 +5213,15 @@ export function performSkill(
           if (ef.status.kind === "shield" && t.side === caster.side) applyArdentHealBuff(state, t)
         }
       }
+      if (ef.antiHeal) {
+        const ahTargets = skill.targeting === "all-enemies" ? enemies : targets
+        for (const t of ahTargets) {
+          if (t.hp > 0) {
+            setTrackerVal(t, "__anti_heal_pct", ef.antiHeal.pct, ef.antiHeal.turns)
+            state.log.push({ id: uid(), text: `🩹 ${t.name} chịu Vết Thương Sâu (${ef.antiHeal.pct}% trong ${ef.antiHeal.turns} lượt)!`, kind: "status", casterUid: caster.uid, targetUid: t.uid })
+          }
+        }
+      }
       if (ef.cooldownReductionAll && !isEcho) {
         for (const u of allies) {
           const prevCds = [...u.cooldowns] as [number, number, number]
@@ -4762,9 +5245,15 @@ export function performSkill(
 
   // Cooldown & post-skill logic only for primary (non-echo) casts
   if (!isEcho) {
-    const baseCd = customCdOverride !== null ? customCdOverride : skill.cooldown
+    const scoredKill = enemies.some(e => (skillEnemiesHpBefore.get(e.uid) ?? 0) > 0 && e.hp <= 0)
+    let baseCd = customCdOverride !== null ? customCdOverride : skill.cooldown
+    if (customCdOverride === null && skill.resetOnKill && scoredKill) {
+      baseCd = 0
+      state.log.push({ id: uid(), text: `🗡️ ${caster.name} hạ gục mục tiêu — ${skill.name} hồi chiêu ngay!`, kind: "status", casterUid: caster.uid })
+    }
     const cdReduce = caster.side === "player" ? (_getSkillTreePassives(caster)?.ultimateCdReduce ?? 0) : 0
-    caster.cooldowns[skillIndex] = baseCd > 0 ? Math.max(1, baseCd - cdReduce) : 0
+    const rawCd = baseCd > 0 ? Math.max(1, baseCd - cdReduce) : 0
+    caster.cooldowns[skillIndex] = effectiveCooldownFromHaste(rawCd, effectiveCdr(caster))
 
     // p_void_sovereign: Ultimate gains +1 cooldown
     if (skill.ultimate && caster.statuses.some(s => s.name === "__void_sovereign_penalty")) {
@@ -4772,7 +5261,7 @@ export function performSkill(
     }
 
     // w_timereverse (on enemy team): chance to increase caster's skill cooldown
-    const timeReverseEnemy = state.units.find(u => u.side !== caster.side && u.hp > 0 && u.equipment?.weapon === "w_timereverse")
+    const timeReverseEnemy = state.units.find(u => u.side !== caster.side && u.hp > 0 && hasEquippedItem(u, "w_timereverse"))
     if (timeReverseEnemy) {
       const chance = skill.ultimate ? 0.40 : 0.25
       const addCd = skill.ultimate ? 2 : 1
@@ -4783,14 +5272,14 @@ export function performSkill(
     }
 
     // w_allywand: when any ally uses a skill, 30% chance to buff +25% ATK/MAG
-    const allyWandBearer = state.units.find(u => u.side === caster.side && u.hp > 0 && u.equipment?.weapon === "w_allywand")
+    const allyWandBearer = state.units.find(u => u.side === caster.side && u.hp > 0 && hasEquippedItem(u, "w_allywand"))
     if (allyWandBearer && Math.random() < 0.30) {
       applyStatus(caster, { kind: "atkUp", value: 25, turns: 2, name: "Đồng Minh Gia Hộ" }, state.log, allyWandBearer.uid)
     }
 
     // w_ultrachain: when an ally casts ultimate, reduce allies' ult cooldown
     if (skill.ultimate) {
-      const ultraHolder = state.units.find(u => u.side === caster.side && u.hp > 0 && u.equipment?.weapon === "w_ultrachain")
+      const ultraHolder = state.units.find(u => u.side === caster.side && u.hp > 0 && hasEquippedItem(u, "w_ultrachain"))
       if (ultraHolder) {
         const isSelf = ultraHolder.uid === caster.uid
         for (const ally of state.units.filter(u => u.side === caster.side && u.hp > 0 && u.uid !== caster.uid)) {
@@ -4885,20 +5374,7 @@ export function performSkill(
       }
     }
 
-    // Speed passive: reduce ALL other own cooldowns after casting based on speed
-    const cdReduction = spdCooldownReduction(effectiveSpd(caster))
-    if (cdReduction > 0) {
-      const prevCds = [...caster.cooldowns] as [number, number, number]
-      caster.cooldowns = caster.cooldowns.map((cd, i) =>
-        i === skillIndex ? cd : Math.max(0, cd - cdReduction)
-      ) as [number, number, number]
-      syncCooldownTransitions(state, caster, prevCds)
-      state.log.push({
-        id: uid(),
-        text: `⚡ ${caster.name} tốc độ cao — giảm ${cdReduction} lượt cooldown kỹ năng!`,
-        kind: "info",
-      })
-    }
+    // Cooldown haste (CDR) is now applied smoothly at cast time via effectiveCooldownFromHaste; SPD no longer reduces CD.
 
     // timeWarp: reduce all teammates' cooldowns on a 2-turn internal cooldown (prevents perpetual CD loop)
     const timeWarp = caster.itemPassives.find(ip => ip.kind === "timeWarp")
@@ -4949,7 +5425,18 @@ export function performSkill(
     }
   }
 
+  if (
+    skill.targeting === "enemy" &&
+    caster.role === "assassin" &&
+    targets.length > 0 &&
+    targets[0].row === "back" &&
+    targets[0].hp > 0 &&
+    caster.hp > 0
+  ) {
+    engageAssassinDuel(state, caster, targets[0], state.log)
+  }
   syncUnitDeaths(state, caster)
+  syncTargetLocks(state)
 }
 
 export function consumePotionInCombat(
@@ -5331,7 +5818,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
       const hpBonus = 1 + Math.min(0.25, (unit.hp / unit.hpMax) * 0.25)
       const stpDoT = casterUnit ? _getSkillTreePassives(casterUnit) : null
       const dotMult = stpDoT ? (1 + (stpDoT.dotDmgBonus ?? 0) + (stpDoT.burnBonus ?? 0)) : 1
-      const dmg = Math.max(1, Math.round(baseDmg * (1 - resMitigation) * hpBonus * dotMult))
+      const dmg = Math.max(1, Math.round(baseDmg * (1 - resMitigation) * hpBonus * dotMult * GLOBAL_COMBAT_PACING_MULT))
       unit.hp = Math.max(0, unit.hp - dmg)
       unit.damageTakenTotal = (unit.damageTakenTotal ?? 0) + dmg
       const casterUid = st.appliedBy ?? ""
@@ -5352,7 +5839,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
         : pctBase
       const stpDoT = casterUnit ? _getSkillTreePassives(casterUnit) : null
       const dotMult = stpDoT ? (1 + (stpDoT.dotDmgBonus ?? 0) + (stpDoT.bleedBonus ?? 0)) : 1
-      const dmg = Math.max(1, Math.round(baseDmg * escalation * dotMult))
+      const dmg = Math.max(1, Math.round(baseDmg * escalation * dotMult * GLOBAL_COMBAT_PACING_MULT))
       unit.hp = Math.max(0, unit.hp - dmg)
       unit.damageTakenTotal = (unit.damageTakenTotal ?? 0) + dmg
       const casterUid = st.appliedBy ?? ""
@@ -5371,7 +5858,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
         : pctBase
       const stpDoT = casterUnit ? _getSkillTreePassives(casterUnit) : null
       const dotMult = stpDoT ? (1 + (stpDoT.dotDmgBonus ?? 0) + (stpDoT.poisonBonus ?? 0)) : 1
-      const dmg = Math.max(1, Math.round(baseDmg * stackMult * dotMult))
+      const dmg = Math.max(1, Math.round(baseDmg * stackMult * dotMult * GLOBAL_COMBAT_PACING_MULT))
       unit.hp = Math.max(0, unit.hp - dmg)
       unit.damageTakenTotal = (unit.damageTakenTotal ?? 0) + dmg
       const casterUid = st.appliedBy ?? ""
@@ -5446,7 +5933,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
       if (ip.kind === "regen") totalItemRegenPct += ip.pct
       if (ip.kind === "scalingPerTurn") {
         // w_absorbhammer stacks on hit, w_symbioblade stacks by living allies at battle start
-        if (unit.equipment?.weapon === "w_absorbhammer" || unit.equipment?.weapon === "w_symbioblade") continue
+        if (hasEquippedItem(unit, "w_absorbhammer") || hasEquippedItem(unit, "w_symbioblade")) continue
         const existingStack = unit.statuses.find((s) => s.kind === "__tracker" && s.name === "__scaling_" + ip.stat)
         const currentStacks = existingStack ? existingStack.value : 0
         if (currentStacks < ip.maxStacks) {
@@ -5455,7 +5942,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
             : ip.amountPerTurn
           unit.stats[ip.stat] = (unit.stats[ip.stat] || 0) + gain
           // t_supremacy_crown boosts both ATK and MAG
-          if (unit.equipment?.trinket === "t_supremacy_crown" && ip.stat === "atk") {
+          if (hasEquippedItem(unit, "t_supremacy_crown") && ip.stat === "atk") {
             const magGain = ip.amountPerTurn > 0 && ip.amountPerTurn < 1
               ? Math.max(1, Math.round((initStats.mag || 0) * ip.amountPerTurn))
               : ip.amountPerTurn
@@ -5520,7 +6007,7 @@ export function processEndOfTurn(state: CombatState, unit: BattleUnit) {
             attackerInitOffense: resolveInitOffense(unitInitStats, unit.stats, "magic"),
             isRaidBoss: !!e.isBoss,
           }).damageMultiplier
-          const burnDmg = Math.max(1, Math.round(unit.hpMax * burnAura.value * burnMult))
+          const burnDmg = Math.max(1, Math.round(unit.hpMax * burnAura.value * burnMult * GLOBAL_COMBAT_PACING_MULT))
           ;(e as any).__lastDamagedByUid = unit.uid
           e.hp = Math.max(0, e.hp - burnDmg)
           recordDamageTaken(e, burnDmg)
@@ -5629,7 +6116,7 @@ export function onUnitTurnStart(unit: BattleUnit, state?: CombatState) {
     ;(unit as any).__initStats = { ...unit.stats }
   }
   // w_symbioblade: initialize ally-count ATK stacks on first turn
-  if (state && unit.equipment?.weapon === "w_symbioblade" && !(unit as any).__symbioInit) {
+  if (state && hasEquippedItem(unit, "w_symbioblade") && !(unit as any).__symbioInit) {
     ;(unit as any).__symbioInit = true
     const ip = unit.itemPassives.find(p => p.kind === "scalingPerTurn")
     if (ip && ip.kind === "scalingPerTurn") {
@@ -5701,6 +6188,7 @@ export function onUnitTurnStart(unit: BattleUnit, state?: CombatState) {
     }
     fireHook("onTurnStart", state, unit)
     syncUnitDeaths(state)
+    syncTargetLocks(state)
   }
 }
 
@@ -5715,7 +6203,7 @@ export function onUnitTurnStart(unit: BattleUnit, state?: CombatState) {
 //  Vấn đề: 2 team có healer/tank trâu khiến trận kéo dài vô tận.
 //
 //  Giải pháp — "Chiến Hỏa" (War Fire):
-//    • Bắt đầu từ vòng WAR_FIRE_START_ROUND (10), lửa chiến trường bùng phát.
+//    • Bắt đầu từ vòng WAR_FIRE_START_ROUND (20), lửa chiến trường bùng phát.
 //    • Mỗi vòng tiếp theo, ngọn lửa leo thang thêm 1 cấp độ.
 //    • Mỗi cấp độ:
 //        – Gây sát thương thật (true dmg) cho mọi unit theo % HP tối đa
@@ -5726,7 +6214,10 @@ export function onUnitTurnStart(unit: BattleUnit, state?: CombatState) {
 //  Kết quả: Mọi trận đấu đều HỮU HẠN. Healer trâu bò không thể bù kịp
 //  sát thương khi Chiến Hỏa đã leo thang đủ cao.
 
-export const WAR_FIRE_START_ROUND = 10  // vòng đầu tiên Chiến Hỏa xuất hiện
+/** Transparent global combat pacing multiplier (symmetric for both sides). */
+export const GLOBAL_COMBAT_PACING_MULT = 0.46
+
+export const WAR_FIRE_START_ROUND = 20  // vòng đầu tiên Chiến Hỏa xuất hiện
 export const WAR_FIRE_MAX_STAGE   = 8   // cấp tối đa (giữ nguyên sau đó)
 
 /** Tính cấp độ Chiến Hỏa hiện tại (0 = chưa kích hoạt) */
@@ -5767,13 +6258,13 @@ export function applyWarFire(state: CombatState): void {
   if (completedRound === WAR_FIRE_START_ROUND) {
     state.log.push({
       id: uid(),
-      text: `🔥⚔️ CHIẾN HỎA bùng phát! Chiến trường nóng lên — mọi đơn vị chịu thêm ${Math.round(dmgPct * 100)}% HP thật/vòng, hồi máu giảm ${Math.round(healRed * 100)}%!`,
+      text: `🔥⚔️ CHIẾN HỎA bùng phát! Chiến trường nóng lên — mọi đơn vị chịu thêm ${Math.round(dmgPct * 100)}% HP thật/vòng (xuyên giáp ảo), hồi máu & khiên giảm ${Math.round(healRed * 100)}%!`,
       kind: "system",
     })
   } else {
     state.log.push({
       id: uid(),
-      text: `🔥⚔️ Chiến Hỏa leo thang [Cấp ${stage}/${WAR_FIRE_MAX_STAGE}] — ${Math.round(dmgPct * 100)}% HP/vòng · hồi máu -${Math.round(healRed * 100)}%`,
+      text: `🔥⚔️ Chiến Hỏa leo thang [Cấp ${stage}/${WAR_FIRE_MAX_STAGE}] — ${Math.round(dmgPct * 100)}% HP thật/vòng (xuyên khiên) · hồi máu & khiên -${Math.round(healRed * 100)}%`,
       kind: "system",
     })
   }
@@ -5781,7 +6272,7 @@ export function applyWarFire(state: CombatState): void {
   for (const unit of state.units) {
     if (unit.hp <= 0) continue
 
-    // Apply true damage (bypasses all armor/res)
+    // Apply true damage (bypasses all armor/res AND shields, directly hits HP)
     const dmg = Math.max(1, Math.round(unit.hpMax * dmgPct))
     unit.hp = Math.max(0, unit.hp - dmg)
     unit.damageTakenTotal = (unit.damageTakenTotal ?? 0) + dmg
@@ -6145,7 +6636,6 @@ type ActionCandidate = {
   targetUid?: string | null
   // Các trường phụ (score, targetRole, isCarry, isRowChange, rowDirection, unitHpPct, targetIsKillable...)
   // được thêm dần trong quá trình chấm điểm.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [extra: string]: any
 }
 
@@ -6482,6 +6972,23 @@ function aliveByRow(units: BattleUnit[], side: BattleSide, row: BattleRow): Batt
 function scoreThreatTarget(unit: BattleUnit, attacker: BattleUnit, ctx: BattleContext): number {
   let score = 0
   const hpPct = unit.hp / unit.hpMax
+  const isTaunting = unit.statuses.some(s => s.kind === "taunt" && s.turns > 0)
+
+  // Active Taunt overrides normal priority
+  if (isTaunting) {
+    score += attacker.role === "assassin" ? 120 : 350
+  }
+
+  // Frontline screening & Tank intercept penalty on protected backliners
+  const hasVisibleFront = ctx.aliveEnemies.some(e => e.hp > 0 && e.row === "front")
+  const hasVisibleFrontTank = ctx.aliveEnemies.some(e => e.hp > 0 && e.row === "front" && e.role === "tank")
+  if (unit.row === "back" && hasVisibleFront && !isTaunting) {
+    if (attacker.range === "melee" && attacker.role !== "assassin") {
+      score -= 220
+    } else if (attacker.role !== "assassin" && hasVisibleFrontTank && unit.role !== "tank") {
+      score -= 48
+    }
+  }
 
   // ── Kill-shot priority ────────────────────────────────────────────────
   // Dứt điểm địch sắp chết → giảm số lượng địch (lợi thế số = lợi thế lớn)
@@ -6499,7 +7006,7 @@ function scoreThreatTarget(unit: BattleUnit, attacker: BattleUnit, ctx: BattleCo
     case "assassin": score += 55; break
     case "marksman": score += 45; break
     case "warrior":  score += 22; break
-    case "tank":     score += 5;  break  // tank = cuối cùng
+    case "tank":     score += unit.row === "front" ? 28 : 10; break
     default:         score += 18
   }
 
@@ -6541,21 +7048,21 @@ function scoreThreatTarget(unit: BattleUnit, attacker: BattleUnit, ctx: BattleCo
   if (attacker.role === "mage") {
     if (unit.role === "support")           score += 30
     if (unit.role === "assassin")          score += 20
-    if (unit.role === "tank")              score -= 20  // mage yếu vs tank
+    if (unit.role === "tank" && !hasVisibleFrontTank) score -= 15
   }
   if (attacker.role === "marksman") {
-    if (unit.role === "support")           score += 25
-    if (unit.role === "mage")              score += 15
-    if (unit.row === "back")               score += 15
+    if (unit.role === "support")           score += 20
+    if (unit.role === "mage")              score += 12
+    if (unit.row === "front")              score += 22  // ưu tiên phá tuyến đầu trước
   }
-  if (attacker.role === "support")         score += unit.role === "tank" ? -30 : 0
-  if (attacker.role === "warrior") {
-    if (unit.row === "front")              score += 10  // warrior bám frontline
+  if (attacker.role === "support")         score += unit.role === "tank" && !hasVisibleFrontTank ? -20 : 0
+  if (attacker.role === "warrior" || attacker.role === "tank") {
+    if (unit.row === "front")              score += 40  // melee bám frontline
   }
 
   // ── Phase modifiers ───────────────────────────────────────────────────
   if (ctx.phase === "late") {
-    score += unit.role === "tank" ? -20 : 25  // late game: kill nhanh, bỏ qua tank
+    score += unit.role === "tank" ? -10 : 25
   }
   if (ctx.phase === "early") {
     // Early game: ưu tiên debuff carry địch hơn là kill ngay
@@ -6596,6 +7103,34 @@ function pickBestTarget(
 
 // ── Row-based target selection ───────────────────────────────────────────
 
+export function getValidSingleTargetPool(
+  units: BattleUnit[],
+  attacker: BattleUnit,
+  oppSide: BattleSide,
+): BattleUnit[] {
+  const raw = units.filter(u => u.hp > 0 && u.side === oppSide)
+  if (raw.length === 0) return []
+  const hasLockState = Boolean(
+    attacker.pinnedTargetUid || attacker.overrideTargetUid || attacker.duelOpponentUid,
+  )
+  if (hasLockState) {
+    const locked = getLockedTarget(attacker, units)
+    if (locked && locked.side === oppSide && locked.hp > 0) return [locked]
+  }
+  const hasVisible = raw.some(u => !u.statuses.some(s => s.name === "__stealth"))
+  const visible = hasVisible ? raw.filter(u => !u.statuses.some(s => s.name === "__stealth")) : raw
+  const tauntingUnits = visible.filter(u => u.statuses.some(s => s.kind === "taunt" && s.turns > 0))
+  if (tauntingUnits.length > 0 && attacker.role !== "assassin") {
+    return tauntingUnits
+  }
+  if (attacker.range === "melee" && attacker.role !== "assassin") {
+    const exposed = getExposedBacklineUids(units, oppSide)
+    const reachable = visible.filter(u => u.row === "front" || exposed.has(u.uid))
+    if (reachable.length > 0) return reachable
+  }
+  return visible
+}
+
 export function pickRowTarget(
   units: BattleUnit[],
   attacker: BattleUnit,
@@ -6612,10 +7147,32 @@ export function pickRowTarget(
   const all   = [...front, ...back]
   if (all.length === 0) return null
 
-  // ── Taunt: hard redirect (90% — AI v6 tôn trọng taunt hơn) ──────────
+  const hasLockState = Boolean(
+    attacker.pinnedTargetUid || attacker.overrideTargetUid || attacker.duelOpponentUid,
+  )
+  if (hasLockState) {
+    const locked = getLockedTarget(attacker, units)
+    if (locked && locked.side === oppSide && locked.hp > 0) return locked
+  }
+
+  // ── Taunt: hard redirect (100% non-assassin, 85% assassin) ──────────
   const tauntingUnits = all.filter(u => u.statuses.some(s => s.kind === "taunt" && s.turns > 0))
-  if (tauntingUnits.length > 0 && Math.random() < 0.90) {
+  if (tauntingUnits.length > 0 && (attacker.role !== "assassin" || Math.random() < 0.85)) {
     return tauntingUnits[Math.floor(Math.random() * tauntingUnits.length)]
+  }
+
+  // ── Melee frontline screen: melee non-assassins MUST strike living front row first ──
+  const isMeleeLocked = attacker.range === "melee" && attacker.role !== "assassin" && front.length > 0
+  if (isMeleeLocked) {
+    if (ctx?.killableEnemy) {
+      const frontKillable = front.find(u => u.uid === ctx.killableEnemy?.uid)
+      if (frontKillable) return frontKillable
+    }
+    const frontTanks = front.filter(u => u.role === "tank")
+    if (frontTanks.length > 0 && Math.random() < 0.65) {
+      return frontTanks[Math.floor(Math.random() * frontTanks.length)]
+    }
+    return pickBestTarget(front, attacker, ctx)
   }
 
   // ── Killable enemy: nếu có kẻ địch sắp chết → dứt điểm NGAY ─────────
@@ -7179,35 +7736,72 @@ function resolveAllyTarget(
 }
 
 /**
- * Kiểm tra intercept khi người chơi tấn công hàng sau kẻ địch.
+ * Giải quyết target cuối cùng theo Khiêu Khích (Taunt) và tường hàng trước (Frontline Screen)
+ * dùng chung cho CẢ Người chơi, Auto/Watch, PvP, Raid và AI.
+ */
+export function resolveCombatTarget(
+  targetUid: string,
+  attacker: Pick<BattleUnit, "role" | "range"> &
+    Partial<Pick<BattleUnit, "side" | "slotIndex" | "pinnedTargetUid" | "overrideTargetUid" | "overrideReason" | "duelOpponentUid">>,
+  units: BattleUnit[],
+): string {
+  const target = units.find(u => u.uid === targetUid)
+  if (!target || target.isDummy) return targetUid
+
+  const hasLockState = Boolean(
+    attacker.pinnedTargetUid || attacker.overrideTargetUid || attacker.duelOpponentUid,
+  )
+  if (hasLockState) {
+    const lockedUid = getLockedTargetUid(attacker as BattleUnit, units)
+    if (lockedUid) return lockedUid
+  }
+
+  const rawSideUnits = units.filter(u => u.hp > 0 && u.side === target.side)
+  const hasVisible = rawSideUnits.some(u => !u.statuses.some(s => s.name === "__stealth"))
+  const visible = hasVisible ? rawSideUnits.filter(u => !u.statuses.some(s => s.name === "__stealth")) : rawSideUnits
+
+  const tauntingUnits = visible.filter(u =>
+    u.statuses.some(s => s.kind === "taunt" && s.turns > 0)
+  )
+  if (tauntingUnits.length > 0) {
+    if (tauntingUnits.some(u => u.uid === targetUid)) return targetUid
+    const tauntProb = attacker.role === "assassin" ? 0.85 : 1.0
+    if (Math.random() < tauntProb) {
+      return tauntingUnits[Math.floor(Math.random() * tauntingUnits.length)].uid
+    }
+  }
+
+  // Melee non-assassins cannot walk past living visible front-row units to single-target COVERED backline
+  if (attacker.range === "melee" && attacker.role !== "assassin" && target.row === "back") {
+    const exposed = getExposedBacklineUids(units, target.side)
+    if (!exposed.has(target.uid)) {
+      const visibleFront = visible.filter(u => u.row === "front")
+      if (visibleFront.length > 0) {
+        const frontTanks = visibleFront.filter(u => u.role === "tank")
+        if (frontTanks.length > 0 && Math.random() < 0.70) {
+          return frontTanks[Math.floor(Math.random() * frontTanks.length)].uid
+        }
+        return visibleFront[Math.floor(Math.random() * visibleFront.length)].uid
+      }
+    }
+  }
+
+  return targetUid
+}
+
+/**
+ * Kiểm tra Taunt / Frontline khi người chơi chọn mục tiêu đơn.
  */
 export function resolvePlayerTarget(
   targetUid: string,
   attackerRole: BattleUnit["role"],
   units: BattleUnit[],
 ): string {
-  if (attackerRole === "assassin" || attackerRole === "support") return targetUid
-
-  const target = units.find(u => u.uid === targetUid)
-  if (!target || target.isDummy) return targetUid
-
-  const tauntingUnits = units.filter(
-    u => u.hp > 0 && u.side === target.side && u.uid !== targetUid &&
-    u.statuses.some(s => s.kind === "taunt" && s.turns > 0)
-  )
-  if (tauntingUnits.length > 0 && Math.random() < 0.80) {
-    return tauntingUnits[Math.floor(Math.random() * tauntingUnits.length)].uid
-  }
-
-  if (target.row === "front") return targetUid
-
-  if (Math.random() < 0.28) {
-    const frontUnits = units.filter(u => u.hp > 0 && u.side === target.side && u.row === "front")
-    if (frontUnits.length > 0) {
-      return frontUnits[Math.floor(Math.random() * frontUnits.length)].uid
-    }
-  }
-  return targetUid
+  const inferredRange: BattleUnit["range"] =
+    attackerRole === "tank" || attackerRole === "warrior" || attackerRole === "assassin"
+      ? "melee"
+      : "ranged"
+  return resolveCombatTarget(targetUid, { role: attackerRole, range: inferredRange }, units)
 }
 
 // ── AI Row-change Logic ─────────────────────────────────────────────────
@@ -7458,6 +8052,7 @@ export function performAIRowChange(state: CombatState, unit: BattleUnit): void {
       })
     }
   }
+  syncTargetLocks(state)
 }
 
 /**
@@ -8250,14 +8845,11 @@ function predictTurnOrder(
 ): TurnOrderPrediction {
   const allAlive = state.units.filter(u => u.hp > 0)
 
-  // Simulate round tiếp theo dựa trên effectiveSpd
-  const sorted = [...allAlive].sort((a, b) => {
-    const sa = effectiveSpd(a)
-    const sb = effectiveSpd(b)
-    if (sb === sa) return a.side === "player" ? -1 : 1
-    return sb - sa
-  })
-  const nextRoundOrder = sorted.map(u => u.uid)
+  // Simulate round tiếp theo bằng đúng luật xen kẽ động theo effectiveSpd
+  const nextRoundOrder = computeTurnOrder(allAlive, state.round + 1)
+  const sorted = nextRoundOrder
+    .map(id => allAlive.find(u => u.uid === id))
+    .filter((u): u is BattleUnit => Boolean(u))
 
   const actsBefore: Record<string, string[]> = {}
   const actsAfter:  Record<string, string[]> = {}
@@ -8868,19 +9460,30 @@ function buildActionCandidates(
       }
     }
 
+    // Valid single-target enemies respecting active Taunt and melee frontline screening
+    const validStPool = getValidSingleTargetPool(state.units, unit, oppSide)
+    const validStIds = new Set(validStPool.map(e => e.uid))
+    const validEnemyCarry = enemyCarry && validStIds.has(enemyCarry.uid) ? enemyCarry : null
+    const validKillable = killableEnemy && validStIds.has(killableEnemy.uid) ? killableEnemy : null
+    const validUltThreat = enemyUltThreat && validStIds.has(enemyUltThreat.uid) ? enemyUltThreat : null
+    const validNextToAct = nextToActEnemy && validStIds.has(nextToActEnemy.uid) ? nextToActEnemy : null
+    const validHighestThreat = threatMatrix.highestThreatEnemy && validStIds.has(threatMatrix.highestThreatEnemy.uid)
+      ? threatMatrix.highestThreatEnemy
+      : null
+
     // ── Stun ──────────────────────────────────────────────────────────
     if (hasStun && sk.targeting === "enemy" && !synThreat.hasCCImmunity) {
-      if (enemyUltThreat) {
+      if (validUltThreat) {
         candidates.push({ type: "stun_ult_threat", skillIndex: skIdx,
-          targetUid: enemyUltThreat.uid, targetRole: enemyUltThreat.role })
+          targetUid: validUltThreat.uid, targetRole: validUltThreat.role })
       }
-      if (nextToActEnemy && nextToActEnemy.role !== "tank") {
+      if (validNextToAct && validNextToAct.role !== "tank") {
         candidates.push({ type: "stun_next", skillIndex: skIdx,
-          targetUid: nextToActEnemy.uid, targetRole: nextToActEnemy.role })
+          targetUid: validNextToAct.uid, targetRole: validNextToAct.role })
       }
-      if (threatMatrix.highestThreatEnemy) {
-        const hte = threatMatrix.highestThreatEnemy
-        const covered = enemyUltThreat?.uid === hte.uid || nextToActEnemy?.uid === hte.uid
+      if (validHighestThreat) {
+        const hte = validHighestThreat
+        const covered = validUltThreat?.uid === hte.uid || validNextToAct?.uid === hte.uid
         if (!covered && hte.role !== "tank") {
           candidates.push({ type: "stun_next", skillIndex: skIdx,
             targetUid: hte.uid, targetRole: hte.role })
@@ -8888,7 +9491,7 @@ function buildActionCandidates(
       }
       // [v9] Synergy counter: CC warrior để ngăn chain
       if (synThreat.counterTactic === "cc_focus") {
-        const warriorTarget = aliveEnemies.find(e => e.role === "warrior" && e.hp > 0)
+        const warriorTarget = validStPool.find(e => e.role === "warrior" && e.hp > 0)
         if (warriorTarget) {
           candidates.push({ type: "stun_next", skillIndex: skIdx,
             targetUid: warriorTarget.uid, targetRole: "warrior" })
@@ -8896,21 +9499,23 @@ function buildActionCandidates(
       }
     }
     // Nếu CC immune → chỉ stun khi cực kỳ cần thiết (ult threat vẫn cần stun)
-    if (hasStun && sk.targeting === "enemy" && synThreat.hasCCImmunity && enemyUltThreat) {
+    if (hasStun && sk.targeting === "enemy" && synThreat.hasCCImmunity && validUltThreat) {
       candidates.push({ type: "stun_ult_threat", skillIndex: skIdx,
-        targetUid: enemyUltThreat.uid, targetRole: enemyUltThreat.role })
+        targetUid: validUltThreat.uid, targetRole: validUltThreat.role })
     }
 
     // ── Kill shot ─────────────────────────────────────────────────────
-    if (hasDmg && killableEnemy) {
-      const target = isAoe ? null : killableEnemy.uid
+    const ksTarget = isAoe ? killableEnemy : validKillable
+    if (hasDmg && ksTarget) {
+      const target = isAoe ? null : ksTarget.uid
       candidates.push({ type: "killshot", skillIndex: skIdx,
-        targetUid: target, targetRole: killableEnemy.role,
-        isCarry: killableEnemy.uid === enemyCarry?.uid })
+        targetUid: target, targetRole: ksTarget.role,
+        isCarry: ksTarget.uid === enemyCarry?.uid })
     }
     // [v9] Execute passive: ta có execute → ưu tiên target HP thấp
-    if (hasDmg && myPassive.hasExecute && !killableEnemy) {
-      const executeTarget = aliveEnemies.filter(e => e.hp / e.hpMax < 0.35)
+    if (hasDmg && myPassive.hasExecute && !ksTarget) {
+      const execPool = isAoe ? aliveEnemies : validStPool
+      const executeTarget = execPool.filter(e => e.hp / e.hpMax < 0.35)
         .sort((a, b) => a.hp / a.hpMax - b.hp / b.hpMax)[0]
       if (executeTarget) {
         candidates.push({ type: "killshot", skillIndex: skIdx,
@@ -8931,25 +9536,25 @@ function buildActionCandidates(
     }
 
     // ── Burst carry / counter carry ──────────────────────────────────
-    if (hasDmg && enemyCarry && !isAoe) {
+    if (hasDmg && validEnemyCarry && !isAoe) {
       candidates.push({ type: "burst_carry", skillIndex: skIdx,
-        targetUid: enemyCarry.uid, isCarry: true })
+        targetUid: validEnemyCarry.uid, isCarry: true })
     }
     // [v9] Cooldown window: carry địch bị CD → đây là lúc burst
-    if (hasDmg && cdIntel.carryVulnerableWindow && enemyCarry && !isAoe) {
+    if (hasDmg && cdIntel.carryVulnerableWindow && validEnemyCarry && !isAoe) {
       candidates.push({ type: "burst_carry", skillIndex: skIdx,
-        targetUid: enemyCarry.uid, isCarry: true })
+        targetUid: validEnemyCarry.uid, isCarry: true })
     }
     if (hasDmg && counter.punishUid && !isAoe) {
-      const punishTarget = aliveEnemies.find(e => e.uid === counter.punishUid)
-      if (punishTarget && punishTarget.uid !== enemyCarry?.uid) {
+      const punishTarget = validStPool.find(e => e.uid === counter.punishUid)
+      if (punishTarget && punishTarget.uid !== validEnemyCarry?.uid) {
         candidates.push({ type: "counter_carry", skillIndex: skIdx,
           targetUid: punishTarget.uid, targetRole: punishTarget.role })
       }
     }
     // [v9] Synergy burst_down: assassin stealth → burst tất cả assassin
     if (hasDmg && synThreat.hasAssassinStealth && !isAoe) {
-      const assassinTarget = aliveEnemies.find(e => e.role === "assassin" && e.hp > 0)
+      const assassinTarget = validStPool.find(e => e.role === "assassin" && e.hp > 0)
       if (assassinTarget) {
         candidates.push({ type: "killshot", skillIndex: skIdx,
           targetUid: assassinTarget.uid, targetRole: "assassin",
@@ -8959,8 +9564,8 @@ function buildActionCandidates(
 
     // ── Anti-heal ────────────────────────────────────────────────────
     if (hasDot && (counter.antiHeal || synThreat.hasHealSynergy) && sk.targeting === "enemy") {
-      const healerTarget = aliveEnemies.find(e => e.role === "support")
-        ?? pickBestTarget(aliveEnemies, unit, ctx)
+      const healerTarget = validStPool.find(e => e.role === "support")
+        ?? pickBestTarget(validStPool, unit, ctx)
       if (healerTarget) {
         candidates.push({ type: "anti_heal", skillIndex: skIdx,
           targetUid: healerTarget.uid, targetRole: healerTarget.role })
@@ -8977,18 +9582,18 @@ function buildActionCandidates(
     if ((hasDebuff || hasStun || hasDot) && !hasDmg && sk.targeting === "all-enemies") {
       candidates.push({ type: "debuff_carry", skillIndex: skIdx, targetUid: null })
     }
-    if (hasDebuff && sk.targeting === "enemy" && enemyCarry) {
-      candidates.push({ type: "debuff_carry", skillIndex: skIdx, targetUid: enemyCarry.uid })
+    if (hasDebuff && sk.targeting === "enemy" && validEnemyCarry) {
+      candidates.push({ type: "debuff_carry", skillIndex: skIdx, targetUid: validEnemyCarry.uid })
     }
-    if (hasDebuff && sk.targeting === "enemy" && threatMatrix.highestThreatEnemy
-        && threatMatrix.highestThreatEnemy.uid !== enemyCarry?.uid) {
+    if (hasDebuff && sk.targeting === "enemy" && validHighestThreat
+        && validHighestThreat.uid !== validEnemyCarry?.uid) {
       candidates.push({ type: "debuff_carry", skillIndex: skIdx,
-        targetUid: threatMatrix.highestThreatEnemy.uid })
+        targetUid: validHighestThreat.uid })
     }
     // [v9] Debuff dragon: counter dragon synergy
     if (hasDebuff && sk.targeting === "enemy" && synThreat.hasDragonBuff) {
-      const dragonUnit = aliveEnemies.find(e => e.origins.includes("dragon" as any) && e.hp > 0)
-        ?? enemyCarry
+      const dragonUnit = validStPool.find(e => e.origins.includes("dragon" as any) && e.hp > 0)
+        ?? validEnemyCarry
       if (dragonUnit) {
         candidates.push({ type: "debuff_carry", skillIndex: skIdx, targetUid: dragonUnit.uid })
       }
@@ -8996,7 +9601,7 @@ function buildActionCandidates(
 
     // ── Strip buff ───────────────────────────────────────────────────
     if (hasRemoveBuff && sk.targeting === "enemy" && (ctx.enemyOnFire || synThreat.hasDragonBuff)) {
-      const strongestBuffed = aliveEnemies
+      const strongestBuffed = validStPool
         .filter(e => e.statuses.some(s => ["atkUp","spdUp","regen"].includes(s.kind)))
         .sort((a, b) => b.statuses.filter(s => ["atkUp","spdUp"].includes(s.kind)).length
                       - a.statuses.filter(s => ["atkUp","spdUp"].includes(s.kind)).length)[0]
@@ -9007,34 +9612,33 @@ function buildActionCandidates(
 
     // ── Basic damage ─────────────────────────────────────────────────
     if (hasDmg && !isAoe && sk.targeting === "enemy") {
-      const visibleAll = aliveEnemies.some(e => !e.statuses.some(s => s.name === "__stealth"))
-        ? aliveEnemies.filter(e => !e.statuses.some(s => s.name === "__stealth"))
-        : aliveEnemies
-      // [v9] Synergy: ignore_tank → không bao giờ target tank
-      const nonTankPool = visibleAll.filter(e => e.role !== "tank")
-      const poolForBasicSkill = (synThreat.counterTactic === "ignore_tank" && nonTankPool.length > 0) ? nonTankPool : visibleAll
+      // [v9] Synergy: ignore_tank → tránh tank khi không có Taunt chặn
+      const hasTauntOnSt = validStPool.some(e => e.statuses.some(s => s.kind === "taunt" && s.turns > 0))
+      const nonTankPool = validStPool.filter(e => e.role !== "tank")
+      const poolForBasicSkill = (synThreat.counterTactic === "ignore_tank" && !hasTauntOnSt && nonTankPool.length > 0) ? nonTankPool : validStPool
       const bestTarget = (threatMatrix.mostVulnerableEnemy && poolForBasicSkill.some(e => e.uid === threatMatrix.mostVulnerableEnemy?.uid))
         ? threatMatrix.mostVulnerableEnemy
         : pickBestTarget(poolForBasicSkill, unit, ctx)
       if (bestTarget) {
         candidates.push({ type: "basic_damage", skillIndex: skIdx,
           targetUid: bestTarget.uid, targetRole: bestTarget.role,
-          targetIsKillable: bestTarget.uid === killableEnemy?.uid })
+          targetIsKillable: bestTarget.uid === validKillable?.uid })
       }
     }
   }
 
   // ── Basic attack ──────────────────────────────────────────────────────
-  const visibleBasic = aliveEnemies.some(e => !e.statuses.some(s => s.name === "__stealth"))
-    ? aliveEnemies.filter(e => !e.statuses.some(s => s.name === "__stealth"))
-    : aliveEnemies
-  // [v9] Synergy ignore_tank: basic attack cũng tránh tank
-  const basicPool = (synThreat.counterTactic === "ignore_tank" && visibleBasic.some(e => e.role !== "tank"))
-    ? visibleBasic.filter(e => e.role !== "tank")
-    : visibleBasic
-  const basicTarget = threatMatrix.mostVulnerableEnemy && basicPool.find(e => e.uid === threatMatrix.mostVulnerableEnemy?.uid)
-    ? threatMatrix.mostVulnerableEnemy
-    : (pickRowTarget(state.units, unit, oppSide, ctx) ?? pickBestTarget(basicPool, unit, ctx))
+  const validBasicPool = getValidSingleTargetPool(state.units, unit, oppSide)
+  const hasTauntOnOpp = validBasicPool.some(e => e.statuses.some(s => s.kind === "taunt" && s.turns > 0))
+  const basicPool = (synThreat.counterTactic === "ignore_tank" && !hasTauntOnOpp && validBasicPool.some(e => e.role !== "tank"))
+    ? validBasicPool.filter(e => e.role !== "tank")
+    : validBasicPool
+  const rowPicked = pickRowTarget(state.units, unit, oppSide, ctx)
+  const basicTarget = (rowPicked && basicPool.some(e => e.uid === rowPicked.uid))
+    ? rowPicked
+    : (threatMatrix.mostVulnerableEnemy && basicPool.find(e => e.uid === threatMatrix.mostVulnerableEnemy?.uid)
+        ? threatMatrix.mostVulnerableEnemy
+        : pickBestTarget(basicPool, unit, ctx))
   if (basicTarget) {
     candidates.push({ type: "basic_damage", targetUid: basicTarget.uid,
       targetRole: basicTarget.role,
@@ -9250,9 +9854,12 @@ function resolveCandidate(
   oppSide: BattleSide,
   threatMatrix?: ThreatMatrix,
 ): AIAction {
-  const visibleEnemies = ctx.aliveEnemies.some(e => !e.statuses.some(s => s.name === "__stealth"))
-    ? ctx.aliveEnemies.filter(e => !e.statuses.some(s => s.name === "__stealth"))
-    : ctx.aliveEnemies
+  const validTargets = getValidSingleTargetPool(state.units, unit, oppSide)
+  const visibleEnemies = validTargets.length > 0
+    ? validTargets
+    : (ctx.aliveEnemies.some(e => !e.statuses.some(s => s.name === "__stealth"))
+        ? ctx.aliveEnemies.filter(e => !e.statuses.some(s => s.name === "__stealth"))
+        : ctx.aliveEnemies)
   const smartFallback = () =>
     (threatMatrix?.mostVulnerableEnemy && visibleEnemies.some(e => e.uid === threatMatrix.mostVulnerableEnemy?.uid)
       ? threatMatrix.mostVulnerableEnemy
@@ -9417,6 +10024,7 @@ export function buildPvpCombatState(
     fireHook("onBattleStart", cs, u)
   }
   syncTeamAuraEffects(cs)
+  initializeTargetPins(cs)
 
   return cs
 }
@@ -9533,6 +10141,7 @@ export function advanceCombatTurn(next: CombatState): CombatState {
       for (const u of enemyBackAlive) { u.row = "front" }
       next.log.push({ id: uid(), text: "⚔ Hàng trước kẻ địch bị tiêu diệt! Hàng sau của chúng tiến lên!", kind: "info" })
     }
+    syncTargetLocks(next)
   }
 
   next.turn = (next.turn || 0) + 1
@@ -9651,11 +10260,7 @@ export function advanceCombatTurn(next: CombatState): CombatState {
         return next
       }
 
-      next.order = next.units
-        .filter((u) => u.hp > 0)
-        .slice()
-        .sort((a, b) => effectiveSpd(b) - effectiveSpd(a))
-        .map((u) => u.uid)
+      next.order = computeTurnOrder(next.units, next.round)
       next.activeUnitIndex = 0
       if (next.order.length === 0) {
         next.awaitingPlayerInput = false

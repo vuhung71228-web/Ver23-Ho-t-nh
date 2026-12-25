@@ -4,10 +4,15 @@ import { useEffect } from "react"
 import { createPortal } from "react-dom"
 import {
   X, Volume2, VolumeX, Music, Music2, SkipForward, Swords, MousePointerClick,
-  Sparkles, Monitor, Zap, Vibrate, Film, RotateCcw, Gauge, Activity,
+  Sparkles, Monitor, Zap, Vibrate, Film, RotateCcw, Gauge, Activity, Type,
 } from "lucide-react"
 import { useAudioSettings, useMusicPlayer, useSound } from "@/hooks/use-sound"
-import { useGameSettings, type GraphicsQuality } from "@/lib/game/settings"
+import {
+  useGameSettings,
+  GAME_FONT_OPTIONS,
+  ensureGameFontLoaded,
+  type GraphicsQuality,
+} from "@/lib/game/settings"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 
@@ -107,6 +112,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   useEffect(() => {
     if (!open) return
+    ensureGameFontLoaded("all")
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose()
     }
@@ -139,18 +145,18 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[99990] flex items-center justify-center p-3 sm:p-4 bg-black/70"
+      className="fixed inset-0 z-[99990] flex items-center justify-center p-3 sm:p-4 bg-black/72"
       onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Cài đặt đồ họa và âm thanh"
     >
       <div
-        className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-xl border border-[#c79a4b]/55 bg-[#181c2c] text-[#f5eedc] shadow-[0_20px_60px_rgba(0,0,0,0.85)] overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Cài đặt đồ họa và âm thanh"
+        className="w-full max-w-xl max-h-[88dvh] flex flex-col rounded-[8px] border border-[#ceac6c]/55 bg-[#18130f] text-[#f6f0e4] shadow-[0_20px_60px_rgba(0,0,0,0.88)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#c79a4b]/30 bg-gradient-to-r from-[#1f2438] via-[#181c2c] to-[#1f2438] shrink-0">
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#ceac6c]/30 bg-gradient-to-r from-[#241d17] via-[#18130f] to-[#241d17] shrink-0">
           <div className="flex items-center gap-2">
             <span className="size-7 rounded-lg bg-[#e2b154]/15 border border-[#e2b154]/45 grid place-items-center text-[#f8de7e]">
               <Monitor className="size-4" />
@@ -423,11 +429,145 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 onToggle={() => { play("ui_click"); updateSettings({ showFps: !settings.showFps }) }}
               />
             </div>
+
+            <div className="pt-2 border-t border-[#c79a4b]/20">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <p className="text-[11px] font-bold text-[#f1e5c6]">Hoạt ảnh chữ khi tung Chiêu Cuối (Ulti)</p>
+                <span className="text-[9.5px] text-[#a7b0c2]">Chuyển nhanh 2 mẫu</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {([
+                  {
+                    id: "side",
+                    label: "Mẫu 2 · Lệch theo phe",
+                    desc: "Trụ sáng dọc mọc lên, chữ rút ra hướng địch (Ta trái / Địch phải).",
+                  },
+                  {
+                    id: "slash",
+                    label: "Mẫu 1 · Chém sáng & Tụ chữ",
+                    desc: "Giữa sân đấu, thoi chém sáng xé vạch, tụ chữ & ánh kim trong nét.",
+                  },
+                ] as const).map((opt) => {
+                  const active = settings.ultTitleStyle === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => { play("ui_click"); updateSettings({ ultTitleStyle: opt.id }) }}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-2 text-left transition-all cursor-pointer",
+                        active
+                          ? "bg-[#e2b154]/16 border-[#e2b154] text-[#fef0c7] shadow-[0_0_14px_rgba(226,177,84,0.24)]"
+                          : "bg-[#111624]/85 border-white/10 text-[#cbd5e1] hover:border-[#e2b154]/45",
+                      )}
+                    >
+                      <div className="relative h-7 mb-1.5 rounded border border-white/8 bg-[#0b0e18] overflow-hidden flex items-center px-2">
+                        {opt.id === "side" ? (
+                          <div className="flex items-center gap-1.5 w-full">
+                            <span className="relative w-1.5 h-5 shrink-0 flex items-center justify-center">
+                              <span
+                                className="block w-[2px] h-full bg-gradient-to-b from-transparent via-[#fffdf6] to-transparent shadow-[0_0_8px_#e2b154]"
+                                style={{ clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)" }}
+                              />
+                              <svg viewBox="0 0 24 24" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-2.5 drop-shadow-[0_0_4px_#e2b154]" fill="none" aria-hidden="true">
+                                <path d="M12 1L14.1 9.9L23 12L14.1 14.1L12 23L9.9 14.1L1 12L9.9 9.9L12 1Z" fill="#fffdf4" />
+                              </svg>
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <div className="h-[2px] w-10 rounded bg-[#f8de7e]/55 mb-1" />
+                              <div className="h-1.5 w-20 rounded bg-gradient-to-r from-[#fffdf4] via-[#e2b154] to-[#f8de7e]" />
+                              <div className="h-px w-24 mt-1 bg-gradient-to-r from-[#fffdf2] via-[#e2b154] to-transparent" />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center w-full">
+                            <div className="h-[2px] w-12 rounded bg-[#f8de7e]/55 mb-1" />
+                            <div className="h-1.5 w-24 rounded bg-gradient-to-r from-[#fffdf4] via-[#e2b154] to-[#fffdf4]" />
+                            <div className="flex items-center gap-0.5 mt-0.5 w-28">
+                              <span className="flex-1 h-px bg-gradient-to-r from-transparent to-[#e2b154]" />
+                              <svg viewBox="0 0 24 24" className="size-2.5 shrink-0 drop-shadow-[0_0_4px_#e2b154]" fill="none" aria-hidden="true">
+                                <path d="M12 1L14.1 9.9L23 12L14.1 14.1L12 23L9.9 14.1L1 12L9.9 9.9L12 1Z" fill="#fffdf4" />
+                              </svg>
+                              <span className="flex-1 h-px bg-gradient-to-l from-transparent to-[#e2b154]" />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-extrabold leading-tight flex items-center justify-between gap-1">
+                        <span>{opt.label}</span>
+                        {active && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#e2b154]/25 text-[#f8de7e]">
+                            Đang dùng
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[9.5px] text-[#98a3b8] leading-snug mt-0.5">{opt.desc}</div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* ── FONT SWITCHER SECTION (10 VIETNAMESE-READY FONTS) ── */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#efd07e] flex items-center gap-1.5">
+                <Type className="size-3.5" /> Phông Chữ Giao Diện
+              </h3>
+              <span className="text-[10.5px] text-[#b7ab9c]">
+                Bấm để áp dụng thử ngay toàn game
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {GAME_FONT_OPTIONS.map((font) => {
+                const active = settings.fontFamily === font.id
+                return (
+                  <button
+                    key={font.id}
+                    type="button"
+                    onClick={() => {
+                      play("ui_click")
+                      updateSettings({ fontFamily: font.id })
+                    }}
+                    className={cn(
+                      "rounded-[6px] border px-3 py-2 text-left transition-all cursor-pointer",
+                      active
+                        ? "border-[#efd07e] bg-[#efd07e]/14 shadow-[0_0_0_1px_rgba(239,208,126,0.35)]"
+                        : "border-[#ceac6c]/25 bg-[#120e0b] hover:border-[#ceac6c]/60",
+                    )}
+                    style={{ fontFamily: `'${font.family}', system-ui, sans-serif` }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn("text-sm font-bold leading-tight", active ? "text-[#f8e1a2]" : "text-[#f6f0e4]")}>
+                        {font.label}
+                      </span>
+                      <span className={cn(
+                        "text-[10px] px-1.5 py-0.5 rounded-[4px] border shrink-0",
+                        active
+                          ? "border-[#efd07e]/60 bg-[#efd07e]/20 text-[#f8e1a2]"
+                          : "border-[#ceac6c]/25 bg-[#201914] text-[#b7ab9c]",
+                      )}>
+                        {active ? "Đang dùng" : font.group}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#e5dbc8] leading-snug mt-1">
+                      Ải 1 · Xuất Trận · 1,250 vàng
+                    </p>
+                    <p className="text-[10.5px] text-[#9e9182] leading-tight mt-0.5">
+                      {font.desc}
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
           </section>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[#c79a4b]/25 bg-[#131726] shrink-0">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[#ceac6c]/28 bg-[#14100d] shrink-0">
           <button
             type="button"
             onClick={handleResetDefaults}

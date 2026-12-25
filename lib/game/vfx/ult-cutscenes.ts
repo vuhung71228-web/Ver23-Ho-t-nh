@@ -413,8 +413,8 @@ export const HERO_ULT_CUTSCENES: Record<string, HeroUltProfile> = {
   h_pestis: {
     heroId: "h_pestis",
     cutInLayout: "plague_seal",
-    primaryColor: "#22c55e",
-    secondaryColor: "#f43f5e",
+    primaryColor: "#bef264",
+    secondaryColor: "#e11d74",
     subtitle: "HUYẾT MẠCH DỊCH TÂM NỔ TUNG",
     badgeLabel: "PESTIS · HỦ THÂN",
     sfx: "ult_plague",

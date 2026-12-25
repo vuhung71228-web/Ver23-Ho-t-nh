@@ -128,7 +128,7 @@ export function BossPortrait({
     >
       {/* Full-bleed splash artwork */}
       {imgOk ? (
-        <img
+        <img decoding="async"
           src={meta.art}
           alt={name}
           referrerPolicy="no-referrer"

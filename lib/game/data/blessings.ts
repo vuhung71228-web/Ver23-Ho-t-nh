@@ -222,7 +222,7 @@ export function applyHookDamage(
   target: BattleUnit,
   rawDmg: number,
   log: CombatLogEntry[],
-  opts?: { canKill?: boolean; ignoreImmune?: boolean; capMult?: number },
+  opts?: { canKill?: boolean; ignoreImmune?: boolean; capMult?: number; dmgType?: "physical" | "magic" | "true" },
 ): number {
   if (!target || target.hp <= 0 || rawDmg <= 0) return 0
   if (!opts?.ignoreImmune && isDamageImmune(target)) return 0
@@ -231,33 +231,36 @@ export function applyHookDamage(
     ? Math.max(1, Math.round(rawDmg))
     : Math.min(Math.round(target.hpMax * (opts?.capMult ?? 2.5)), Math.max(1, Math.round(rawDmg)))
 
-  // Absorb via shields
-  for (const status of target.statuses.filter(s => s.kind === "shield" && s.value > 0)) {
-    if (dmg <= 0) break
-    const shieldHp = Math.round(target.hpMax * Math.max(0, status.value))
-    const absorb = Math.min(dmg, shieldHp)
-    dmg -= absorb
-    status.value = Math.max(0, status.value - absorb / Math.max(1, target.hpMax))
-    if (status.value <= 0.001) {
-      status.value = 0
-      status.turns = 0
-      if (status.name === "Khiên Bình Minh" && attacker && attacker.hp > 0 && !(target as any).__aegisRetaliating) {
-        const ret = target.statuses.find(s => s.name.startsWith("__aegis_retalia:"))
-        if (ret && ret.value > 0) {
-          target.statuses = target.statuses.filter(s => !s.name.startsWith("__aegis_retalia:"))
-          ;(target as any).__aegisRetaliating = true
-          try {
-            const retDealt = applyHookDamage(state, target, attacker, ret.value, log)
-            if (retDealt > 0) {
-              pushLog(log, `🌅 [Phản Đòn Bình Minh] Khiên vỡ! ${attacker.name} nhận ${retDealt} sát thương thật!`, "damage", {
-                casterUid: target.uid,
-                targetUid: attacker.uid,
-                dmgType: "true",
-                dmgAmount: retDealt,
-              })
+  // True damage bypasses shields completely and hits HP directly
+  if (opts?.dmgType !== "true") {
+    // Absorb via shields
+    for (const status of target.statuses.filter(s => s.kind === "shield" && s.value > 0)) {
+      if (dmg <= 0) break
+      const shieldHp = Math.round(target.hpMax * Math.max(0, status.value))
+      const absorb = Math.min(dmg, shieldHp)
+      dmg -= absorb
+      status.value = Math.max(0, status.value - absorb / Math.max(1, target.hpMax))
+      if (status.value <= 0.001) {
+        status.value = 0
+        status.turns = 0
+        if (status.name === "Khiên Bình Minh" && attacker && attacker.hp > 0 && !(target as any).__aegisRetaliating) {
+          const ret = target.statuses.find(s => s.name.startsWith("__aegis_retalia:"))
+          if (ret && ret.value > 0) {
+            target.statuses = target.statuses.filter(s => !s.name.startsWith("__aegis_retalia:"))
+            ;(target as any).__aegisRetaliating = true
+            try {
+              const retDealt = applyHookDamage(state, target, attacker, ret.value, log, { dmgType: "true" })
+              if (retDealt > 0) {
+                pushLog(log, `🌅 [Phản Đòn Bình Minh] Khiên vỡ! ${attacker.name} nhận ${retDealt} sát thương thật!`, "damage", {
+                  casterUid: target.uid,
+                  targetUid: attacker.uid,
+                  dmgType: "true",
+                  dmgAmount: retDealt,
+                })
+              }
+            } finally {
+              ;(target as any).__aegisRetaliating = false
             }
-          } finally {
-            ;(target as any).__aegisRetaliating = false
           }
         }
       }

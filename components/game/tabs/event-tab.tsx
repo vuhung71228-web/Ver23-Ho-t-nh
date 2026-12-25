@@ -1,7 +1,9 @@
 "use client"
 
 import { useGameSelector, useDayClock, GAME_EVENTS } from "@/lib/game/state/store"
-import type { GameEventId } from "@/lib/game/types"
+import type { ActiveEvent, GameEventId } from "@/lib/game/types"
+
+const EMPTY_EVENTS: ActiveEvent[] = []
 import { RealmBanner } from "@/components/game/realm-banner"
 import { IndieSceneCard, IndieEmptyVignette, IndieCornerOrnaments } from "@/components/game/indie-art"
 import { Calendar } from "lucide-react"
@@ -109,7 +111,7 @@ const ALL_EVENT_CHANCES: { id: GameEventId; chance: string; rarity: string }[] =
 ]
 
 export function EventTab() {
-  const activeEvents = useGameSelector(s => s.activeEvents ?? [])
+  const activeEvents = useGameSelector(s => s.activeEvents ?? EMPTY_EVENTS)
   const daysSinceLastEvent = useGameSelector(s => s.daysSinceLastEvent ?? 0)
   const { currentDay, countdown } = useDayClock()
 

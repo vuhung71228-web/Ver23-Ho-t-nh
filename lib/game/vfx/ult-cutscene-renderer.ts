@@ -11,6 +11,8 @@ export interface RenderUltContext {
   secondaryColor?: string
   casterX: number
   casterY: number
+  casterW?: number
+  casterH?: number
   targetX: number
   targetY: number
   targets?: Array<{ x: number; y: number }>
@@ -19,6 +21,8 @@ export interface RenderUltContext {
   p: number // 0..1 normalized progress
   env: number // smooth fade-in/out envelope 0..1
   impactStartRatio?: number
+  elapsedMs?: number
+  durationMs?: number
   cssW: number
   cssH: number
   uScale: number

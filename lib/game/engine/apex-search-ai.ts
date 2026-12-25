@@ -1,5 +1,6 @@
 import type { BattleSide, BattleUnit, CombatState } from "@/lib/game/types"
 import type { FairCombatMemory } from "@/lib/game/engine/tactical-ai-v5"
+import { getLockedTarget } from "@/lib/game/engine/targeting"
 
 /**
  * Apex Search AI — Fair Monte Carlo Rollout Engine (Stockfish/AlphaZero-inspired).
@@ -139,17 +140,39 @@ function pickFastPlayoutAction(state: CombatState, actor: BattleUnit): RolloutAc
     }
   }
 
+  const hasLockState = Boolean(
+    actor.pinnedTargetUid || actor.overrideTargetUid || actor.duelOpponentUid,
+  )
+  const lockedTarget = hasLockState ? getLockedTarget(actor, state.units) : null
+
+  const taunting = pool.filter((e) => e.statuses.some((s) => s.kind === "taunt" && s.turns > 0))
+  const visibleFront = pool.filter((e) => e.row === "front")
+  let targetPool = pool
+  if (lockedTarget) {
+    targetPool = [lockedTarget]
+  } else if (taunting.length > 0 && (actor.role !== "assassin" || Math.random() < 0.85)) {
+    targetPool = taunting
+  } else if (actor.range === "melee" && actor.role !== "assassin" && visibleFront.length > 0) {
+    targetPool = visibleFront
+  }
+
+  const hasFrontTankGuard = visibleFront.some((e) => e.role === "tank")
+
   // Threat/EHP focus-fire target selection
-  let bestTarget = pool[0]
-  let bestScore = -1
-  for (const e of pool) {
-    const ehp = Math.max(1, e.hp + getShieldHp(e))
-    const val = estimateUnitValue(e)
-    const killBonus = e.hp / Math.max(1, e.hpMax) < 0.30 ? 1.55 : 1.0
-    const score = (val * killBonus) / Math.pow(ehp, 0.58)
-    if (score > bestScore) {
-      bestScore = score
-      bestTarget = e
+  let bestTarget = lockedTarget ?? targetPool[0]
+  if (!lockedTarget) {
+    let bestScore = -1
+    for (const e of targetPool) {
+      const ehp = Math.max(1, e.hp + getShieldHp(e))
+      const val = estimateUnitValue(e)
+      const killBonus = e.hp / Math.max(1, e.hpMax) < 0.30 ? 1.55 : 1.0
+      const interceptPassThrough =
+        hasFrontTankGuard && e.row === "back" && e.role !== "tank" && actor.role !== "assassin" ? 0.35 : 1.0
+      const score = (val * killBonus * interceptPassThrough) / Math.pow(ehp, 0.58)
+      if (score > bestScore) {
+        bestScore = score
+        bestTarget = e
+      }
     }
   }
 

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { Toaster } from "@/components/ui/sonner"
 import { MobileLandscapeGuard } from "@/components/mobile-landscape-guard"
+import { TouchInteractionOverlay } from "@/components/touch-interaction-overlay"
 import "./globals.css"
 
 const Analytics = () => null
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: "#17202c",
+  themeColor: "#18130f",
   width: "device-width",
   initialScale: 1,
   maximumScale: 2,
@@ -40,12 +41,13 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Cinzel:wght@600;700;800;900&family=JetBrains+Mono:wght@500;600;700&family=Oswald:wght@700&family=Playfair+Display:ital,wght@0,600;0,700;0,800;1,600;1,700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Antonio:wght@700&family=Oswald:wght@700&family=Saira+Semi+Condensed:wght@400;500;600;700;800&display=swap"
         />
       </head>
       <body className="font-sans antialiased min-h-screen">
         {children}
         <MobileLandscapeGuard />
+        <TouchInteractionOverlay />
         <Toaster richColors position="top-center" />
         {process.env.NODE_ENV === "production" && <Analytics />}
       </body>

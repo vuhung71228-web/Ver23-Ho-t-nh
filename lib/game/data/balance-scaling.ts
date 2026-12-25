@@ -33,12 +33,12 @@ export const CORE_STAT_KEYS: readonly CoreStatKey[] = [
  * Tỉ lệ HP / ATK được cân chỉnh để nhịp giao tranh (TTK) đều và có chiều sâu từ Lv.1 -> Lv.100.
  */
 export const ROLE_BASE_BUDGET: Record<Role, Record<CoreStatKey, number>> = {
-  tank:     { hp: 5200, atk: 90,  mag: 65,  def: 190, res: 175 },
-  warrior:  { hp: 4100, atk: 125, mag: 65,  def: 145, res: 125 },
-  assassin: { hp: 3000, atk: 165, mag: 65,  def: 95,  res: 90  },
-  marksman: { hp: 2900, atk: 160, mag: 60,  def: 90,  res: 90  },
-  mage:     { hp: 3000, atk: 70,  mag: 165, def: 90,  res: 120 },
-  support:  { hp: 3500, atk: 75,  mag: 135, def: 115, res: 140 },
+  tank:     { hp: 4900, atk: 90,  mag: 65,  def: 176, res: 162 },
+  warrior:  { hp: 4100, atk: 136, mag: 65,  def: 145, res: 125 },
+  assassin: { hp: 3000, atk: 160, mag: 65,  def: 95,  res: 90  },
+  marksman: { hp: 3150, atk: 168, mag: 60,  def: 96,  res: 96  },
+  mage:     { hp: 3000, atk: 70,  mag: 165, def: 90,  res: 98  },
+  support:  { hp: 3300, atk: 75,  mag: 135, def: 100, res: 105 },
 }
 
 /**
@@ -63,12 +63,12 @@ export const RPG_COMPOUND_SOFT_CAP_LEVEL = 100
 export const RPG_POST_CAP_LINEAR_RATE = 0.03
 
 export const ROLE_GROWTH_PCT_PER_LEVEL: Record<Role, Record<CoreStatKey, number>> = {
-  tank:     { hp: 0.035,  atk: 0.025,  mag: 0.025,  def: 0.033,  res: 0.032 },
-  warrior:  { hp: 0.033,  atk: 0.031,  mag: 0.026,  def: 0.030,  res: 0.029 },
+  tank:     { hp: 0.035,  atk: 0.025,  mag: 0.025,  def: 0.0315, res: 0.0305 },
+  warrior:  { hp: 0.033,  atk: 0.032,  mag: 0.026,  def: 0.030,  res: 0.029 },
   assassin: { hp: 0.030,  atk: 0.035,  mag: 0.026,  def: 0.027,  res: 0.027 },
-  marksman: { hp: 0.029,  atk: 0.034,  mag: 0.025,  def: 0.026,  res: 0.026 },
-  mage:     { hp: 0.030,  atk: 0.024,  mag: 0.0345, def: 0.026,  res: 0.030 },
-  support:  { hp: 0.032,  atk: 0.025,  mag: 0.031,  def: 0.028,  res: 0.031 },
+  marksman: { hp: 0.030,  atk: 0.034,  mag: 0.025,  def: 0.0265, res: 0.0265 },
+  mage:     { hp: 0.030,  atk: 0.024,  mag: 0.0345, def: 0.026,  res: 0.027 },
+  support:  { hp: 0.031,  atk: 0.025,  mag: 0.031,  def: 0.026,  res: 0.027 },
 }
 
 /**
@@ -203,3 +203,22 @@ export function computeNormalizedCoreStat(
   const levelFactor = computeLevelScaleFactor(level, growthRate)
   return Math.round(ROLE_BASE_BUDGET[role][key] * sig * levelFactor * rarityMult)
 }
+
+/**
+ * Snapshot chỉ số lõi chuẩn hóa cho 1 cặp (vai trò × bậc hiếm) ở cấp `level` (hệ số cá tính 1.0).
+ * Dùng để kiểm thử minh bạch bảng ngân sách chỉ số 6 vai trò × 9 bậc hiếm.
+ */
+export function getRoleCoreStatBudget(
+  role: Role,
+  rarity: Rarity,
+  level = 1,
+): Record<CoreStatKey, number> {
+  return {
+    hp:  computeNormalizedCoreStat(role, "hp",  level, rarity, ROLE_BASE_BUDGET[role].hp,  1),
+    atk: computeNormalizedCoreStat(role, "atk", level, rarity, ROLE_BASE_BUDGET[role].atk, 1),
+    mag: computeNormalizedCoreStat(role, "mag", level, rarity, ROLE_BASE_BUDGET[role].mag, 1),
+    def: computeNormalizedCoreStat(role, "def", level, rarity, ROLE_BASE_BUDGET[role].def, 1),
+    res: computeNormalizedCoreStat(role, "res", level, rarity, ROLE_BASE_BUDGET[role].res, 1),
+  }
+}
+

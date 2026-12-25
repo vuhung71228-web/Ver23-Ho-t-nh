@@ -10,6 +10,8 @@ const z: Stats = {
   def: 0,
   res: 0,
   spd: 0,
+  asp: 100,
+  cdr: 0,
   crit: 0,
   critDmg: 0,
   acc: 0,

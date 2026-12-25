@@ -1,7 +1,9 @@
 "use client"
 
 import { RARITY_SKILL_MULT } from "@/lib/game/data/rarity"
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import { toast } from "sonner"
 import {
   useGameSelector,
   useGameActions,
@@ -15,7 +17,7 @@ import {
 } from "@/lib/game/state/store"
 import { xpToNextLevel } from "@/lib/game/engine/combat"
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
-import { ITEMS_BY_ID } from "@/lib/game/data/items"
+import { getUniqueItemPassiveKey, ITEMS_BY_ID } from "@/lib/game/data/items"
 import { ALL_ORIGINS, ORIGIN_LABEL, ROLE_LABEL } from "@/lib/game/data/factions"
 import { PASSIVES, SKILLS, SKILL_EVOLUTION_MAP, SKILL_LEVEL_REQUIREMENTS, checkSkillUnlockCondition, getUnlockConditionText } from "@/lib/game/data/skills"
 import { ORDER_INNATES } from "@/lib/game/data/order-innates"
@@ -24,12 +26,12 @@ import {
   DEFAULT_HERO_FILTER,
   filterAndSortHeroes,
   getHeroEquipCount,
+  hasActiveHeroFilter,
   type HeroFilterState,
 } from "@/lib/game/hero-filter"
 import {
-  computeSlotStatDiff,
+  createHeroSlotScorer,
   getHeroGearStatus,
-  scoreItemForHero,
 } from "@/lib/game/equip-score"
 
 // Mirror from combat.ts — skill scale formula
@@ -84,8 +86,12 @@ import {
   X,
   Search,
   Lock,
+  SlidersHorizontal,
 } from "lucide-react"
-import type { EquipSlot, Origin, Rarity } from "@/lib/game/types"
+import { RpgLayerModal } from "@/components/game/rpg-layer"
+import type { ActiveEvent, EquipSlot, Origin, Rarity } from "@/lib/game/types"
+
+const EMPTY_EVENTS: ActiveEvent[] = []
 import { useSound } from "@/hooks/use-sound"
 import {
   AlertDialog,
@@ -157,13 +163,16 @@ export function HeroesTab() {
   const accountLevel = useGameSelector(s => s.level ?? 1)
   const { dispatch } = useGameActions()
   const { playSound } = useSound()
-  const [selectedUid, setSelectedUid] = useState<string | null>(
-    heroes[0]?.uid || null,
-  )
+  const [selectedUid, setSelectedUid] = useState<string | null>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
   const [sellMode, setSellMode] = useState(false)
   const [sellSelected, setSellSelected] = useState<Set<string>>(new Set())
   const [heroFilter, setHeroFilter] = useState<HeroFilterState>(DEFAULT_HERO_FILTER)
-  const [visibleCount, setVisibleCount] = useState(24)
+  const [visibleCount, setVisibleCount] = useState(36)
+  const gridScrollRef = useRef<HTMLDivElement | null>(null)
+  const loadMoreRef = useRef<HTMLButtonElement | null>(null)
+  const sellModeRef = useRef(sellMode)
+  sellModeRef.current = sellMode
 
   const progression = useMemo(
     () => ({ clearedStage, accountLevel }),
@@ -184,23 +193,55 @@ export function HeroesTab() {
     [heroes, heroFilter, inventory, progression],
   )
 
-  const selected =
-    heroes.find((h) => h.uid === selectedUid) ||
-    filteredHeroes[0] ||
-    heroes[0] ||
-    null
+  useEffect(() => {
+    setVisibleCount(36)
+  }, [heroFilter])
 
-  const toggleSellSelect = (uid: string) => {
+  useEffect(() => {
+    if (filteredHeroes.length <= visibleCount) return
+    const target = loadMoreRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const scroller = gridScrollRef.current
+    const root = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((v) => v + 36)
+        }
+      },
+      { root, rootMargin: "280px 0px" },
+    )
+    io.observe(target)
+    return () => io.disconnect()
+  }, [filteredHeroes.length, visibleCount])
+
+  const selected = selectedUid ? heroes.find((h) => h.uid === selectedUid) ?? null : null
+  const isFilterActive = hasActiveHeroFilter(heroFilter)
+
+  const toggleSellSelect = useCallback((uid: string) => {
     playSound("ui_click")
     setSellSelected(prev => {
       const next = new Set(prev)
       next.has(uid) ? next.delete(uid) : next.add(uid)
       return next
     })
-  }
+  }, [playSound])
+
+  const handleHeroCardSelect = useCallback((uid: string) => {
+    if (sellModeRef.current) {
+      toggleSellSelect(uid)
+    } else {
+      playSound("ui_click")
+      setSelectedUid(uid)
+    }
+  }, [playSound, toggleSellSelect])
 
   const confirmSell = () => {
     if (sellSelected.size === 0) return
+    if (sellSelected.size >= heroes.length) {
+      toast.warning("Phải giữ lại ít nhất 1 anh hùng trong đội ngũ!")
+      return
+    }
     playSound("coin")
     dispatch({ type: "SACRIFICE_HERO_MULTI", uids: [...sellSelected] })
     setSellSelected(new Set())
@@ -212,8 +253,7 @@ export function HeroesTab() {
     if (!h) return acc
     const tpl = HEROES_BY_ID[h.templateId]
     if (!tpl) return acc
-    const rarityRankMap: Record<string, number> = {common:0,rare:1,epic:2,legendary:3,mythic:4,celestial:5}
-    const rr = rarityRankMap[tpl.rarity] ?? 0
+    const rr = rarityRank(tpl.rarity)
     return acc + (rr + 1) * 80 + h.level * 20
   }, 0)
 
@@ -232,7 +272,7 @@ export function HeroesTab() {
               size="sm"
               variant={sellMode ? "destructive" : "outline"}
               className="h-7 px-2.5 text-xs"
-              onClick={() => { playSound("ui_click"); setSellMode(v => !v); setSellSelected(new Set()) }}
+              onClick={() => { playSound("ui_click"); setSellMode(v => !v); setSellSelected(new Set()); setSelectedUid(null) }}
             >
               <Trash2 className="size-3.5 mr-1" />
               {sellMode ? "Hủy Bán" : "Bán Nhiều"}
@@ -241,63 +281,86 @@ export function HeroesTab() {
         }
       />
 
-      {/* Main 2-Column Landscape Cockpit */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 lg:gap-2.5 flex-1 min-h-0">
-        {/* LEFT COLUMN: Hero Roster */}
-        <Card className="sm:col-span-5 lg:col-span-4 ornate-border border-[#c79a4b]/35 flex flex-col max-h-full min-h-0 overflow-hidden">
-          <CardHeader className="py-1.5 px-2.5 border-b border-[#c79a4b]/20 shrink-0">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="font-fantasy text-xs sm:text-sm text-[#e8cf97]">
-                Tướng ({heroes.length}/{MAX_HERO_ROSTER})
-              </CardTitle>
-              <span className={cn(
-                "font-mono text-[10.5px] font-bold tabular-nums",
-                heroes.length >= MAX_HERO_ROSTER ? "text-rose-400" : "text-[#e2b154]",
-              )}>
-                {heroes.length >= MAX_HERO_ROSTER ? "ĐÃ ĐẦY" : `${gold.toLocaleString()}🪙`}
-              </span>
+      {/* Layer 1: Full-width spacious Hero Hall Grid */}
+      <div className="flex flex-1 min-h-0 flex-col rounded-xl border border-[#c79a4b]/35 bg-[#101824]/84 overflow-hidden">
+        {/* Slim toolbar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#c79a4b]/20 bg-[#162131]/82 px-2.5 py-2 sm:px-3">
+          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-sm">
+            <div className="relative flex-1 min-w-[130px]">
+              <Search className="size-3.5 text-[#9fb0c4] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={heroFilter.query}
+                onChange={(e) => setHeroFilter(prev => ({ ...prev, query: e.target.value }))}
+                placeholder="Tìm tên anh hùng..."
+                className="w-full h-7.5 pl-8 pr-2.5 rounded-md border border-[#c79a4b]/30 bg-[#0d1420] text-xs text-[#f4ecd8] placeholder:text-[#7f8f9f] focus:outline-none focus:border-[#e2b154]"
+              />
             </div>
-          </CardHeader>
-          <CardContent className="p-2 flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-            {sellMode && (
-              <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-2 space-y-1.5 shrink-0">
-                <p className="text-[11px] text-red-300">
-                  Chọn nhiều tướng để hi sinh nhanh nhận vàng.
-                </p>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-yellow-300 flex-1 font-mono">
-                    {sellSelected.size > 0
-                      ? `${sellSelected.size} tướng · +${sellPreviewGold.toLocaleString()}🪙`
-                      : "Chưa chọn"}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    className="h-6 px-2.5 text-xs"
-                    disabled={sellSelected.size === 0}
-                    onClick={confirmSell}
-                  >
-                    Hi sinh ({sellSelected.size})
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            <HeroFilterBar
-              value={heroFilter}
-              onChange={setHeroFilter}
-              totalCount={heroes.length}
-              matchedCount={filteredHeroes.length}
-              compact
-              availableOrigins={availableOrigins}
-            />
-
-            <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-2 gap-1.5 content-start">
-              {filteredHeroes.length === 0 && heroes.length > 0 && (
-                <p className="col-span-2 text-center text-xs text-muted-foreground py-6">
-                  Không tìm thấy tướng khớp bộ lọc.
-                </p>
+            <button
+              type="button"
+              onClick={() => {
+                playSound("ui_click")
+                setFilterOpen(true)
+              }}
+              className={cn(
+                "rpg-plate flex h-7.5 shrink-0 items-center gap-1.5 px-2.5 text-[11px] font-semibold cursor-pointer",
+                isFilterActive ? "border-[#f4d27d]/80 text-[#f8de7e]" : "text-[#ebe3d0]",
               )}
+            >
+              <SlidersHorizontal className="size-3.5" />
+              <span>Lọc</span>
+              {isFilterActive && (
+                <span className="size-1.5 rounded-full bg-[#f4d27d]" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 text-[11px]">
+            <span className="hidden md:inline text-[#9fb0c4]">Nhấn anh hùng để mở chi tiết & trang bị</span>
+            <span className="font-mono font-bold text-[#e2b154] tabular-nums">
+              {filteredHeroes.length}/{heroes.length}
+            </span>
+          </div>
+        </div>
+
+        {sellMode && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-red-500/35 bg-[#26141a]/92 px-3 py-2">
+            <span className="text-xs text-red-200">
+              Chọn các tướng muốn hi sinh nhận vàng:{" "}
+              <strong className="font-mono text-yellow-300">
+                {sellSelected.size > 0
+                  ? `${sellSelected.size} tướng · +${sellPreviewGold.toLocaleString()}🪙`
+                  : "chưa chọn"}
+              </strong>
+            </span>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-7 px-3 text-xs"
+              disabled={sellSelected.size === 0}
+              onClick={confirmSell}
+            >
+              Hi sinh ({sellSelected.size})
+            </Button>
+          </div>
+        )}
+
+        {/* Full-width grid body */}
+        <div ref={gridScrollRef} className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-3">
+          {heroes.length === 0 ? (
+            <div className="h-full flex items-center justify-center py-8">
+              <IndieEmptyVignette
+                variant="sword"
+                title="Thánh Đường Chưa Có Anh Hùng"
+                subtitle="Hãy ghé Đền Đài Triệu Hồi để chiêu mộ những chiến binh đầu tiên cho đoàn lữ hành."
+              />
+            </div>
+          ) : filteredHeroes.length === 0 ? (
+            <p className="text-center text-xs text-muted-foreground py-12">
+              Không tìm thấy tướng khớp bộ lọc hiện tại.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5 content-start">
               {filteredHeroes.slice(0, visibleCount).map((h) => {
                 const isSellSelected = sellSelected.has(h.uid)
                 const equipCount = getHeroEquipCount(h)
@@ -305,26 +368,24 @@ export function HeroesTab() {
                 return (
                   <div
                     key={h.uid}
-                    className="relative"
-                    style={{ contentVisibility: "auto", containIntrinsicSize: "0 112px" }}
+                    className="perf-grid-item relative"
                   >
                     <HeroCard
                       hero={h}
                       compact
                       showStats={false}
                       selected={sellMode ? isSellSelected : h.uid === selected?.uid}
-                      onClick={() => {
-                        if (sellMode) toggleSellSelect(h.uid)
-                        else {
-                          playSound("ui_click")
-                          setSelectedUid(h.uid)
-                        }
-                      }}
+                      onSelectUid={handleHeroCardSelect}
                     />
                     {!sellMode && (
-                      <div className="absolute top-1.5 right-1.5 z-20 flex flex-col items-end gap-0.5 pointer-events-none">
+                      <div className="absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1 pointer-events-none">
+                        {skillPts > 0 && (
+                          <span className="px-1 py-[1px] rounded text-[9.5px] font-bold font-mono border leading-tight bg-[#e2b154]/25 border-[#e2b154]/70 text-[#f8de7e]">
+                            ⚡{skillPts}
+                          </span>
+                        )}
                         <span className={cn(
-                          "px-1 py-0.2 rounded text-[10px] font-bold font-mono border leading-tight",
+                          "px-1 py-[1px] rounded text-[9.5px] font-bold font-mono border leading-tight",
                           equipCount === 3
                             ? "bg-[#12201b]/95 border-[#6ec89a]/55 text-[#6ec89a]"
                             : equipCount > 0
@@ -333,16 +394,11 @@ export function HeroesTab() {
                         )}>
                           ⚙{equipCount}/3
                         </span>
-                        {skillPts > 0 && (
-                          <span className="px-1 py-0.2 rounded text-[10px] font-bold font-mono border leading-tight bg-[#e2b154]/25 border-[#e2b154]/70 text-[#f8de7e]">
-                            ⚡{skillPts}
-                          </span>
-                        )}
                       </div>
                     )}
                     {sellMode && isSellSelected && (
-                      <div className="absolute top-1 right-1 bg-[#e05d4e] rounded-full size-4 flex items-center justify-center pointer-events-none">
-                        <span className="text-white text-[10px] font-bold">✓</span>
+                      <div className="absolute top-1.5 right-1.5 bg-[#e05d4e] rounded-full size-5 flex items-center justify-center pointer-events-none shadow">
+                        <span className="text-white text-[11px] font-bold">✓</span>
                       </div>
                     )}
                   </div>
@@ -350,43 +406,70 @@ export function HeroesTab() {
               })}
               {filteredHeroes.length > visibleCount && (
                 <button
+                  ref={loadMoreRef}
                   type="button"
                   onClick={() => {
                     playSound("ui_click")
-                    setVisibleCount((v) => v + 24)
+                    setVisibleCount((v) => v + 36)
                   }}
-                  className="col-span-2 py-1.5 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-[11px] font-semibold text-[#e8cf97] cursor-pointer"
+                  className="col-span-full py-2 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-xs font-semibold text-[#e8cf97] cursor-pointer"
                 >
                   Xem thêm ({filteredHeroes.length - visibleCount} tướng)
                 </button>
               )}
             </div>
-          </CardContent>
-        </Card>
-
-        {/* RIGHT COLUMN: Selected Hero Cockpit */}
-        <div className="sm:col-span-7 lg:col-span-8 flex flex-col min-h-0 overflow-y-auto lg:overflow-hidden">
-          {!sellMode && selected ? (
-            <HeroDetail uid={selected.uid} />
-          ) : !sellMode ? (
-            <div className="flex-1 flex items-center justify-center">
-              <IndieEmptyVignette
-                variant="sword"
-                title="Thánh Đường Chưa Có Anh Hùng"
-                subtitle="Hãy ghé Đền Đài Triệu Hồi để chiêu mộ những chiến binh đầu tiên cho đoàn lữ hành."
-              />
-            </div>
-          ) : (
-            <Card className="ornate-border border-rose-400/35 flex-1 flex items-center justify-center">
-              <CardContent className="py-12 text-center text-muted-foreground space-y-2">
-                <Trash2 className="size-8 mx-auto text-rose-400 opacity-60" />
-                <p className="text-sm">Chọn các anh hùng ở danh sách bên trái để hi sinh.</p>
-                <p className="text-xs opacity-60">Mỗi tướng đổi được vàng và đá quý theo bậc hiếm.</p>
-              </CardContent>
-            </Card>
           )}
         </div>
       </div>
+
+      {/* Layer 2: Hero Filter Modal */}
+      {filterOpen && (
+        <RpgLayerModal
+          depth={1}
+          maxWidth="max-w-2xl"
+          title="Lọc & Sắp xếp Anh Hùng"
+          subtitle={`Đang hiển thị ${filteredHeroes.length} / ${heroes.length} anh hùng`}
+          icon={<SlidersHorizontal className="size-4 text-[#f4d27d]" />}
+          onClose={() => setFilterOpen(false)}
+          footer={
+            <Button size="sm" className="btn-gold rpg-cta-gold px-4" onClick={() => setFilterOpen(false)}>
+              Áp dụng ({filteredHeroes.length})
+            </Button>
+          }
+        >
+          <HeroFilterBar
+            value={heroFilter}
+            onChange={setHeroFilter}
+            totalCount={heroes.length}
+            matchedCount={filteredHeroes.length}
+            availableOrigins={availableOrigins}
+          />
+        </RpgLayerModal>
+      )}
+
+      {/* Layer 2: Hero Detail Inspector Overlay */}
+      {!sellMode && selected && (() => {
+        const tpl = HEROES_BY_ID[selected.templateId]
+        return (
+          <RpgLayerModal
+            depth={1}
+            maxWidth="max-w-5xl"
+            heightClass="max-h-[92dvh]"
+            backLabel="Danh sách tướng"
+            title={tpl ? <span className={RARITY_TEXT_CLASS[tpl.rarity]}>{tpl.name}</span> : "Chi tiết anh hùng"}
+            subtitle={tpl ? `Cấp ${selected.level} · ${RARITY_LABEL[tpl.rarity]} · ${ROLE_LABEL[tpl.role]}` : undefined}
+            headerRight={
+              <span className="rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-300 tabular-nums">
+                {gold.toLocaleString()}🪙
+              </span>
+            }
+            onClose={() => setSelectedUid(null)}
+            bodyClassName="p-2 sm:p-3"
+          >
+            <HeroDetail uid={selected.uid} />
+          </RpgLayerModal>
+        )
+      })()}
     </div>
   )
 }
@@ -397,7 +480,7 @@ function HeroDetail({ uid }: { uid: string }) {
   const gold = useGameSelector(s => s.gold)
   const clearedStage = useGameSelector(s => s.clearedStage ?? 0)
   const accountLevel = useGameSelector(s => s.level ?? 1)
-  const _activeEventsH = useGameSelector(s => s.activeEvents ?? [])
+  const _activeEventsH = useGameSelector(s => s.activeEvents ?? EMPTY_EVENTS)
   const state = { activeEvents: _activeEventsH } as any
   const { dispatch, equipBest } = useGameActions()
   const { playSound } = useSound()
@@ -550,8 +633,8 @@ function HeroDetail({ uid }: { uid: string }) {
               </div>
             )}
 
-            {/* 9 Compact Stat Chips */}
-            <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-9 gap-1.5 text-xs">
+            {/* 11 Compact Stat Chips */}
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-6 gap-1.5 text-xs">
               {(
                 [
                   ["Máu", stats.hp.toLocaleString(), "text-[#6ec89a]", "border-[#6ec89a]/35 bg-[#6ec89a]/10"],
@@ -560,6 +643,8 @@ function HeroDetail({ uid }: { uid: string }) {
                   ["Giáp", stats.def, "text-[#6ec89a]", "border-[#6ec89a]/35 bg-[#6ec89a]/10"],
                   ["Kháng", stats.res, "text-[#7ab6e8]", "border-[#7ab6e8]/35 bg-[#7ab6e8]/10"],
                   ["Tốc", stats.spd, "text-[#f2ebd8]", "border-[#f2ebd8]/25 bg-[#f2ebd8]/8"],
+                  ["Tốc đánh", stats.asp ?? 100, "text-[#f2cf7e]", "border-[#f2cf7e]/35 bg-[#f2cf7e]/10"],
+                  ["Hồi chiêu", stats.cdr ?? 0, "text-[#90b8f0]", "border-[#90b8f0]/35 bg-[#90b8f0]/10"],
                   ["Chí mạng", `${stats.crit}%`, "text-[#e2b154]", "border-[#e2b154]/35 bg-[#e2b154]/10"],
                   ["ST CM", `${stats.critDmg}%`, "text-[#e2b154]", "border-[#e2b154]/35 bg-[#e2b154]/10"],
                   ["Hút máu", `${stats.lifesteal}%`, "text-[#e05d4e]", "border-[#e05d4e]/35 bg-[#e05d4e]/10"],
@@ -630,7 +715,14 @@ function HeroDetail({ uid }: { uid: string }) {
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel onClick={() => playSound("ui_click")}>Hủy</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => { playSound("coin"); dispatch({ type: "SACRIFICE_HERO", uid }) }}>
+                    <AlertDialogAction onClick={() => {
+                      if (heroes.length <= 1) {
+                        toast.warning("Phải giữ lại ít nhất 1 anh hùng trong đội ngũ!")
+                        return
+                      }
+                      playSound("coin")
+                      dispatch({ type: "SACRIFICE_HERO", uid })
+                    }}>
                       Hi sinh
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -745,6 +837,28 @@ function EquipSlotPicker({
   const [sortBy, setSortBy] = useState<"best" | "rarity" | "name">("best")
   const [onlyUpgrades, setOnlyUpgrades] = useState(false)
   const [searchText, setSearchText] = useState("")
+  const [pickerLimit, setPickerLimit] = useState(24)
+  const pickerScrollRef = useRef<HTMLDivElement | null>(null)
+  const pickerLoadMoreRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (!pickerOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        playSound("ui_click")
+        setPickerOpen(false)
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [pickerOpen, playSound])
+
+  useEffect(() => {
+    setPickerLimit(24)
+  }, [pickerOpen, onlyUpgrades, searchText, sortBy])
 
   const progression = useMemo(
     () => ({ clearedStage, accountLevel }),
@@ -761,46 +875,96 @@ function EquipSlotPicker({
     : equippedId ? inventory.find(i => i.itemId === equippedId && (i.innate || i.rolledStats || i.rolledStatMult)) : null
 
   // Collect inventory uids already equipped by OTHER heroes
-  const usedInvUids = new Set(
-    heroes
-      .filter((h) => h.uid !== heroUid)
-      .flatMap((h) => Object.values(h.equipmentInvUid ?? {}))
-      .filter(Boolean)
-  )
-  const usedLegacyItemIds = new Set(
-    heroes
-      .filter((h) => h.uid !== heroUid)
-      .flatMap((h) =>
-        (["weapon", "armor", "trinket"] as const)
-          .map((s) => (!h.equipmentInvUid?.[s] ? h.equipment?.[s] : undefined))
-          .filter(Boolean),
-      )
-  )
+  const usedInvUids = useMemo(() => {
+    const s = new Set<string>()
+    for (const h of heroes) {
+      if (h.uid === heroUid || !h.equipmentInvUid) continue
+      for (const sl of ["weapon", "armor", "trinket"] as const) {
+        const u = h.equipmentInvUid[sl]
+        if (u) s.add(u)
+      }
+    }
+    return s
+  }, [heroes, heroUid])
+
+  const usedLegacyItemIds = useMemo(() => {
+    const s = new Set<string>()
+    for (const h of heroes) {
+      if (h.uid === heroUid) continue
+      for (const sl of ["weapon", "armor", "trinket"] as const) {
+        if (!h.equipmentInvUid?.[sl] && h.equipment?.[sl]) {
+          s.add(h.equipment[sl])
+        }
+      }
+    }
+    return s
+  }, [heroes, heroUid])
+
+  // Also exclude inventory copies or duplicate item IDs already equipped in OTHER slots on this same hero
+  const ownOtherInvUids = useMemo(() => {
+    const s = new Set<string>()
+    for (const sl of ["weapon", "armor", "trinket"] as const) {
+      if (sl === slot) continue
+      const u = owned?.equipmentInvUid?.[sl]
+      if (u) s.add(u)
+    }
+    return s
+  }, [owned, slot])
+
+  const ownOtherItemIds = useMemo(() => {
+    const s = new Set<string>()
+    for (const sl of ["weapon", "armor", "trinket"] as const) {
+      if (sl === slot) continue
+      const id = owned?.equipment?.[sl]
+      if (id) s.add(id)
+    }
+    return s
+  }, [owned, slot])
+
+  const otherUniqueKeys = useMemo(() => {
+    const s = new Set<string>()
+    for (const sl of ["weapon", "armor", "trinket"] as const) {
+      if (sl === slot) continue
+      const id = owned?.equipment?.[sl]
+      if (!id) continue
+      const k = getUniqueItemPassiveKey(ITEMS_BY_ID[id]?.passive)
+      if (k) s.add(k)
+    }
+    return s
+  }, [owned, slot])
+
+  const slotScorer = useMemo(() => {
+    if (!owned || !tpl) return null
+    return createHeroSlotScorer(owned, tpl, inventory, slot, progression)
+  }, [owned, tpl, inventory, slot, progression])
 
   const currentScore = useMemo(() => {
-    if (!owned || !tpl || !equippedId) return -1
-    return scoreItemForHero(owned, tpl, inventory, slot, equippedId, equippedInvUid, progression)
-  }, [owned, tpl, inventory, slot, equippedId, equippedInvUid, progression])
+    if (!slotScorer || !equippedId) return -1
+    return slotScorer.scoreFor(equippedId, equippedInvUid)
+  }, [slotScorer, equippedId, equippedInvUid])
 
   const candidates = useMemo(() => {
-    if (!owned || !tpl) return []
+    if (!owned || !tpl || !slotScorer) return []
     return inventory
       .map((i) => ({ inv: i, item: ITEMS_BY_ID[i.itemId] }))
       .filter((x) => {
-        if (!x.item || x.item.kind !== "equip" || x.item.slot !== slot) return false
+        if (!x.item || x.item.kind !== "equip") return false
         if (usedInvUids.has(x.inv.uid)) return false
+        if (ownOtherInvUids.has(x.inv.uid)) return false
+        if (ownOtherItemIds.has(x.item.id)) return false
         if (!x.inv.innate && !x.inv.rolledStats && !x.inv.rolledStatMult && usedLegacyItemIds.has(x.item.id)) return false
         if (equippedInvUid && x.inv.uid === equippedInvUid) return false
         return true
       })
       .map(({ inv, item }) => {
-        const score = scoreItemForHero(owned, tpl, inventory, slot, item.id, inv.uid, progression)
-        const diffs = computeSlotStatDiff(owned, tpl, inventory, slot, item.id, inv.uid, progression)
+        const score = slotScorer.scoreFor(item.id, inv.uid)
         const isUpgrade = !equippedId || score > currentScore + 2
-        return { inv, item, score, diffs, isUpgrade }
+        const uKey = getUniqueItemPassiveKey(item.passive)
+        const isDuplicateUnique = !!uKey && otherUniqueKeys.has(uKey)
+        return { inv, item, score, isUpgrade, isDuplicateUnique }
       })
       .sort((a, b) => b.score - a.score)
-  }, [owned, tpl, inventory, slot, usedInvUids, usedLegacyItemIds, equippedInvUid, equippedId, currentScore, progression])
+  }, [owned, tpl, slotScorer, inventory, usedInvUids, ownOtherInvUids, ownOtherItemIds, usedLegacyItemIds, equippedInvUid, equippedId, currentScore, otherUniqueKeys])
 
   const upgradeCount = useMemo(
     () => candidates.filter((c) => c.isUpgrade).length,
@@ -808,6 +972,7 @@ function EquipSlotPicker({
   )
 
   const visibleCandidates = useMemo(() => {
+    if (!pickerOpen) return []
     const q = searchText.trim().toLowerCase()
     const list = candidates.filter((c) => {
       if (onlyUpgrades && !c.isUpgrade) return false
@@ -823,20 +988,50 @@ function EquipSlotPicker({
       return [...list].sort((a, b) => a.item.name.localeCompare(b.item.name, "vi"))
     }
     return list
-  }, [candidates, onlyUpgrades, searchText, sortBy])
+  }, [pickerOpen, candidates, onlyUpgrades, searchText, sortBy])
+
+  const displayedCandidates = useMemo(() => {
+    if (!pickerOpen || !slotScorer) return []
+    return visibleCandidates.slice(0, pickerLimit).map((c) => ({
+      ...c,
+      diffs: slotScorer.diffsFor(c.item.id, c.inv.uid),
+    }))
+  }, [pickerOpen, slotScorer, visibleCandidates, pickerLimit])
+
+  useEffect(() => {
+    if (!pickerOpen || visibleCandidates.length <= pickerLimit) return
+    const target = pickerLoadMoreRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const scroller = pickerScrollRef.current
+    const root = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setPickerLimit((v) => v + 24)
+        }
+      },
+      { root, rootMargin: "220px 0px" },
+    )
+    io.observe(target)
+    return () => io.disconnect()
+  }, [pickerOpen, visibleCandidates.length, pickerLimit])
 
   const SLOT_ICON =
-    slot === "weapon"
+    equipped?.slot === "weapon"
       ? SwordIcon
-      : slot === "armor"
+      : equipped?.slot === "armor"
       ? ShieldIcon
-      : GemIcon
+      : equipped?.slot === "trinket"
+      ? GemIcon
+      : Sparkles
   const SLOT_LABEL =
     slot === "weapon"
-      ? "Vũ Khí"
+      ? "Ô 1 (Tự do)"
       : slot === "armor"
-      ? "Giáp"
-      : "Trang Sức"
+      ? "Ô 2 (Tự do)"
+      : "Ô 3 (Tự do)"
+  const itemCatLabel = (cat?: EquipSlot) =>
+    cat === "weapon" ? "Vũ Khí" : cat === "armor" ? "Giáp" : "Trang Sức"
 
   return (
     <div className="indie-parchment-panel rounded-xl border border-[#c79a4b]/30 p-2.5 flex flex-col justify-between">
@@ -918,9 +1113,9 @@ function EquipSlotPicker({
         </Button>
       )}
 
-      {pickerOpen && tpl && (
+      {pickerOpen && tpl && typeof document !== "undefined" && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-[65] bg-black/84 flex items-center justify-center p-3 sm:p-4"
           onClick={() => setPickerOpen(false)}
         >
           <div
@@ -1015,90 +1210,114 @@ function EquipSlotPicker({
               )}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+            <div ref={pickerScrollRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
               {visibleCandidates.length === 0 ? (
                 <p className="text-center text-xs text-[#9f998d] py-8">
                   Không có món trang bị nào khớp bộ lọc hiện tại.
                 </p>
               ) : (
-                visibleCandidates.map(({ inv, item, diffs, isUpgrade }) => (
-                  <div
-                    key={inv.uid}
-                    className={cn(
-                      "item-card-frame rounded-xl border p-3 space-y-2",
-                      RARITY_BG_CLASS[item.rarity],
-                      isUpgrade && "ring-1 ring-emerald-400/50",
-                    )}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <ItemArtwork item={item} size="sm" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className={cn("font-fantasy font-bold text-sm leading-tight", RARITY_TEXT_CLASS[item.rarity])}>
-                            {item.name}
-                          </p>
-                          <span className={cn("text-[10px] font-sans font-semibold uppercase tracking-wider", RARITY_TEXT_CLASS[item.rarity])}>
-                            {RARITY_LABEL[item.rarity] ?? item.rarity}
-                          </span>
-                          {isUpgrade && (
-                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#6ec89a]/15 text-[#6ec89a] border border-[#6ec89a]/40">
-                              Gợi ý tốt hơn
+                <>
+                  {displayedCandidates.map(({ inv, item, diffs, isUpgrade, isDuplicateUnique }) => (
+                    <div
+                      key={inv.uid}
+                      className={cn(
+                        "perf-grid-item item-card-frame rounded-xl border p-3 space-y-2",
+                        RARITY_BG_CLASS[item.rarity],
+                        isUpgrade && !isDuplicateUnique && "ring-1 ring-emerald-400/50",
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <ItemArtwork item={item} size="sm" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className={cn("font-fantasy font-bold text-sm leading-tight", RARITY_TEXT_CLASS[item.rarity])}>
+                              {item.name}
+                            </p>
+                            <span className={cn("text-[10px] font-sans font-semibold uppercase tracking-wider", RARITY_TEXT_CLASS[item.rarity])}>
+                              {RARITY_LABEL[item.rarity] ?? item.rarity}
                             </span>
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-sans font-medium bg-[#1d2236] text-[#d7cfc0] border border-[#c79a4b]/25">
+                              {itemCatLabel(item.slot)}
+                            </span>
+                            {isDuplicateUnique && (
+                              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/45">
+                                Duy nhất (trùng)
+                              </span>
+                            )}
+                            {isUpgrade && !isDuplicateUnique && (
+                              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#6ec89a]/15 text-[#6ec89a] border border-[#6ec89a]/40">
+                                Gợi ý tốt hơn
+                              </span>
+                            )}
+                          </div>
+
+                          {diffs.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              {diffs.map((d) => (
+                                <span
+                                  key={d.key}
+                                  className={cn(
+                                    "px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border tabular-nums",
+                                    d.delta > 0
+                                      ? "bg-[#6ec89a]/15 text-[#6ec89a] border-[#6ec89a]/35"
+                                      : "bg-[#e05d4e]/15 text-[#e05d4e] border-[#e05d4e]/35",
+                                  )}
+                                >
+                                  {d.delta > 0 ? "+" : ""}
+                                  {d.delta.toLocaleString()}
+                                  {d.isPct ? "%" : ""} {d.label}
+                                </span>
+                              ))}
+                            </div>
                           )}
                         </div>
-
-                        {diffs.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 mt-1.5">
-                            {diffs.map((d) => (
-                              <span
-                                key={d.key}
-                                className={cn(
-                                  "px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border tabular-nums",
-                                  d.delta > 0
-                                    ? "bg-[#6ec89a]/15 text-[#6ec89a] border-[#6ec89a]/35"
-                                    : "bg-[#e05d4e]/15 text-[#e05d4e] border-[#e05d4e]/35",
-                                )}
-                              >
-                                {d.delta > 0 ? "+" : ""}
-                                {d.delta.toLocaleString()}
-                                {d.isPct ? "%" : ""} {d.label}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <Button
+                          size="sm"
+                          className={cn("h-7 px-3 text-xs shrink-0", isUpgrade ? "btn-emerald" : "btn-gold")}
+                          onClick={() => {
+                            playSound("item_equip")
+                            dispatch({
+                              type: "EQUIP_ITEM",
+                              heroUid,
+                              slot,
+                              itemId: item.id,
+                              invUid: inv.uid,
+                            })
+                            setPickerOpen(false)
+                          }}
+                        >
+                          Trang Bị
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        className={cn("h-7 px-3 text-xs shrink-0", isUpgrade ? "btn-emerald" : "btn-gold")}
-                        onClick={() => {
-                          playSound("item_equip")
-                          dispatch({
-                            type: "EQUIP_ITEM",
-                            heroUid,
-                            slot,
-                            itemId: item.id,
-                            invUid: inv.uid,
-                          })
-                          setPickerOpen(false)
-                        }}
-                      >
-                        Trang Bị
-                      </Button>
+                      <ItemDetailCard
+                        item={item}
+                        innate={inv.innate}
+                        rolledStats={inv.rolledStats}
+                        rolledStatMult={inv.rolledStatMult}
+                        rolledPrice={inv.rolledPrice}
+                        compact
+                      />
                     </div>
-                    <ItemDetailCard
-                      item={item}
-                      innate={inv.innate}
-                      rolledStats={inv.rolledStats}
-                      rolledStatMult={inv.rolledStatMult}
-                      rolledPrice={inv.rolledPrice}
-                      compact
-                    />
-                  </div>
-                ))
+                  ))}
+                  {visibleCandidates.length > pickerLimit && (
+                    <button
+                      ref={pickerLoadMoreRef}
+                      type="button"
+                      onClick={() => {
+                        playSound("ui_click")
+                        setPickerLimit((v) => v + 24)
+                      }}
+                      className="w-full py-2 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-xs font-semibold text-[#e8cf97] cursor-pointer"
+                    >
+                      Xem thêm ({visibleCandidates.length - pickerLimit} trang bị)
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

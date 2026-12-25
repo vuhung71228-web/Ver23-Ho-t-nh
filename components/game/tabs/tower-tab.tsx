@@ -12,12 +12,14 @@ import {
   Castle, Swords, Trophy, FlameKindling, ArrowUp, Flag, Compass,
 } from "lucide-react"
 
+const EMPTY_MILESTONES: number[] = []
+
 export function TowerTab() {
   const towerState = useGameSelector(s => s.towerState)
   const towerRecord = useGameSelector(s => s.towerRecord)
   const heroes = useGameSelector(s => s.heroes)
   const team = useGameSelector(s => s.team)
-  const towerClaimedMilestones = useGameSelector(s => s.towerClaimedMilestones ?? [])
+  const towerClaimedMilestones = useGameSelector(s => s.towerClaimedMilestones ?? EMPTY_MILESTONES)
   const { towerStartRun, towerStartFloorCombat, towerGiveUp } = useGameActions()
   const { playSound } = useSound()
 
@@ -189,18 +191,16 @@ export function TowerTab() {
                       return (
                         <div
                           key={i}
-                          className={cn(
-                            "w-16 h-16 rounded-lg border-2 flex flex-col items-center justify-center text-center p-1 relative overflow-hidden bg-[#151824]",
-                            RARITY_BG_CLASS[tpl.rarity]
-                          )}
+                          className="w-16 flex flex-col items-center justify-end text-center p-0.5 relative"
                         >
                           {avatarSrc ? (
-                            <div className="size-8 rounded-full overflow-hidden border border-[#c79a4b]/40 mb-0.5 shrink-0 bg-[#0d1018]">
-                              <img
+                            <div className="relative flex h-12 w-14 items-end justify-center mb-0.5 shrink-0">
+                              <span className="octo-sprite-shadow h-1.5 w-10 bottom-0" aria-hidden />
+                              <img decoding="async" loading="lazy"
                                 src={avatarSrc}
                                 alt={tpl.name}
                                 referrerPolicy="no-referrer"
-                                className={getHeroAvatarImgClass(tpl.id)}
+                                className={getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop")}
                               />
                             </div>
                           ) : null}

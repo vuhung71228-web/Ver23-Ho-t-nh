@@ -233,13 +233,13 @@ test("Base secondary stats depend strictly on role rather than hero rarity", () 
     }
   }
 
-  // Exact clean role baselines
-  assert.deepEqual(ROLE_SECONDARY_BASE.tank,     { spd: 80,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
-  assert.deepEqual(ROLE_SECONDARY_BASE.support,  { spd: 80,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
-  assert.deepEqual(ROLE_SECONDARY_BASE.mage,     { spd: 90,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
-  assert.deepEqual(ROLE_SECONDARY_BASE.warrior,  { spd: 100, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
-  assert.deepEqual(ROLE_SECONDARY_BASE.marksman, { spd: 110, crit: 10, critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
-  assert.deepEqual(ROLE_SECONDARY_BASE.assassin, { spd: 120, crit: 5,  critDmg: 200, acc: 100, eva: 0, lifesteal: 0 })
+  // Exact clean role baselines (Stage 4: includes ASP & CDR)
+  assert.deepEqual(ROLE_SECONDARY_BASE.tank,     { spd: 80,  asp: 100, cdr: 0,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
+  assert.deepEqual(ROLE_SECONDARY_BASE.support,  { spd: 80,  asp: 100, cdr: 15, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
+  assert.deepEqual(ROLE_SECONDARY_BASE.mage,     { spd: 90,  asp: 100, cdr: 12, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
+  assert.deepEqual(ROLE_SECONDARY_BASE.warrior,  { spd: 100, asp: 105, cdr: 5,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
+  assert.deepEqual(ROLE_SECONDARY_BASE.marksman, { spd: 110, asp: 120, cdr: 0,  crit: 15, critDmg: 150, acc: 100, eva: 0, lifesteal: 0 })
+  assert.deepEqual(ROLE_SECONDARY_BASE.assassin, { spd: 130, asp: 110, cdr: 8,  crit: 10, critDmg: 200, acc: 100, eva: 0, lifesteal: 0 })
 
   // Roles remain ordered on speed: tank = support < mage < warrior < marksman < assassin
   assert.equal(ROLE_SECONDARY_BASE.tank.spd, ROLE_SECONDARY_BASE.support.spd)
@@ -248,7 +248,16 @@ test("Base secondary stats depend strictly on role rather than hero rarity", () 
   assert.ok(ROLE_SECONDARY_BASE.marksman.spd > ROLE_SECONDARY_BASE.warrior.spd)
   assert.ok(ROLE_SECONDARY_BASE.assassin.spd > ROLE_SECONDARY_BASE.marksman.spd)
 
-  // Crit specializations: marksman 10%, assassin 5% (200% critDmg), others 0% (150% critDmg)
+  // ASP & CDR role specialization
+  assert.ok(ROLE_SECONDARY_BASE.marksman.asp > ROLE_SECONDARY_BASE.assassin.asp)
+  assert.ok(ROLE_SECONDARY_BASE.assassin.asp > ROLE_SECONDARY_BASE.warrior.asp)
+  assert.ok(ROLE_SECONDARY_BASE.warrior.asp > ROLE_SECONDARY_BASE.tank.asp)
+  assert.ok(ROLE_SECONDARY_BASE.support.cdr > ROLE_SECONDARY_BASE.mage.cdr)
+  assert.ok(ROLE_SECONDARY_BASE.mage.cdr > ROLE_SECONDARY_BASE.assassin.cdr)
+  assert.ok(ROLE_SECONDARY_BASE.assassin.cdr > ROLE_SECONDARY_BASE.warrior.cdr)
+  assert.ok(ROLE_SECONDARY_BASE.warrior.cdr > ROLE_SECONDARY_BASE.tank.cdr)
+
+  // Crit specializations: marksman 15%, assassin 10% (200% critDmg), others 0% (150% critDmg)
   assert.ok(ROLE_SECONDARY_BASE.marksman.crit > ROLE_SECONDARY_BASE.assassin.crit)
   assert.ok(ROLE_SECONDARY_BASE.assassin.crit > ROLE_SECONDARY_BASE.tank.crit)
   assert.ok(ROLE_SECONDARY_BASE.assassin.critDmg > ROLE_SECONDARY_BASE.marksman.critDmg)

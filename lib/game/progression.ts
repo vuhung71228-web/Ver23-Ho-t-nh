@@ -2,10 +2,12 @@ import { RARITY_ORDER, rarityRank } from "@/lib/game/data/rarity"
 import { RARITY_POWER_MULT } from "@/lib/game/data/balance-scaling"
 import type { OwnedHero, Rarity, Role } from "@/lib/game/types"
 
-export type SecondaryStatKey = "spd" | "crit" | "critDmg" | "acc" | "eva" | "lifesteal"
+export type SecondaryStatKey = "spd" | "asp" | "cdr" | "crit" | "critDmg" | "acc" | "eva" | "lifesteal"
 
 export const SECONDARY_STAT_KEYS: readonly SecondaryStatKey[] = [
   "spd",
+  "asp",
+  "cdr",
   "crit",
   "critDmg",
   "acc",
@@ -14,17 +16,25 @@ export const SECONDARY_STAT_KEYS: readonly SecondaryStatKey[] = [
 ] as const
 
 /**
- * Role-based secondary stat baseline shared across ALL rarities.
- * Higher-rarity heroes only receive higher offensive/defensive stats (hp/atk/mag/def/res),
- * not extra speed/crit/critDmg/acc/eva/lifesteal (unless granted by a hero's specific passive).
+ * Role-based secondary stat baseline shared across ALL rarities (Stage 4 Stat Budget).
+ * Higher-rarity heroes only receive higher core offensive/defensive stats (hp/atk/mag/def/res),
+ * not extra speed/asp/cdr/crit/critDmg/acc/eva/lifesteal (unless granted by a hero's specific passive).
+ *
+ * Role identities:
+ * - tank:     low tempo (SPD 80, ASP 100, CDR 0), relies on HP/DEF/RES & teammates.
+ * - support:  utility tempo (SPD 80, ASP 100, CDR 15), lowers CD4->3 / CD5->4 / CD6->5 natively.
+ * - mage:     spell tempo (SPD 90, ASP 100, CDR 12), lowers CD5->4 / CD6->5 natively.
+ * - warrior:  balanced bruiser (SPD 100, ASP 105, CDR 5).
+ * - marksman: sustained DPS (SPD 110, ASP 120, CRIT 15, critDmg 150).
+ * - assassin: burst & tempo (SPD 130, ASP 110, CDR 8, CRIT 10, critDmg 200).
  */
 export const ROLE_SECONDARY_BASE: Record<Role, Record<SecondaryStatKey, number>> = {
-  tank:     { spd: 80,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
-  support:  { spd: 80,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
-  mage:     { spd: 90,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
-  warrior:  { spd: 100, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
-  marksman: { spd: 110, crit: 10, critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
-  assassin: { spd: 120, crit: 5,  critDmg: 200, acc: 100, eva: 0, lifesteal: 0 },
+  tank:     { spd: 80,  asp: 100, cdr: 0,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
+  support:  { spd: 80,  asp: 100, cdr: 15, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
+  mage:     { spd: 90,  asp: 100, cdr: 12, crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
+  warrior:  { spd: 100, asp: 105, cdr: 5,  crit: 0,  critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
+  marksman: { spd: 110, asp: 120, cdr: 0,  crit: 15, critDmg: 150, acc: 100, eva: 0, lifesteal: 0 },
+  assassin: { spd: 130, asp: 110, cdr: 8,  crit: 10, critDmg: 200, acc: 100, eva: 0, lifesteal: 0 },
 }
 
 export interface HeroProgressionContext {

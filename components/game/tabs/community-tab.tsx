@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { RealmBanner } from "@/components/game/realm-banner"
 import { IndieSceneCard, IndieEmptyVignette, IndieCornerOrnaments } from "@/components/game/indie-art"
+import { RpgLayerModal } from "@/components/game/rpg-layer"
 import {
   Users, Search, Trophy, Swords, Star, ChevronLeft,
   Shield, Zap, Crown, TrendingUp, Ghost, Loader2,
@@ -635,24 +636,6 @@ export function CommunityTab() {
     ? players.filter(p => p.username.toLowerCase().includes(searchQuery.trim().toLowerCase()))
     : players
 
-  if (selectedPlayer) {
-    return (
-      <div className="tab-workspace">
-        {incomingInvites.map(inv => (
-          <InviteNotification key={inv.id} invite={inv} onAccept={() => handleAccept(inv)} onDecline={() => handleDecline(inv)} />
-        ))}
-        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
-          <PlayerDetail
-            player={selectedPlayer}
-            onBack={() => { playSound("ui_click"); setSelectedPlayer(null) }}
-            onChallenge={() => handleChallenge(selectedPlayer)}
-            currentUser={currentUser} pendingTo={pendingTo}
-          />
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="tab-workspace">
       {incomingInvites.map(inv => (
@@ -782,6 +765,27 @@ export function CommunityTab() {
           </div>
         )}
       </div>
+
+      {/* Layer 2: Floating Player Detail Modal */}
+      {selectedPlayer && (
+        <RpgLayerModal
+          depth={1}
+          maxWidth="max-w-3xl"
+          backLabel="Bảng xếp hạng"
+          title={selectedPlayer.username}
+          subtitle={`Cấp ${selectedPlayer.level} · Ải ${selectedPlayer.highestStage} · Tháp ${selectedPlayer.towerRecord}`}
+          icon={<Trophy className="size-4 text-[#f4d27d]" />}
+          onClose={() => setSelectedPlayer(null)}
+        >
+          <PlayerDetail
+            player={selectedPlayer}
+            onBack={() => { playSound("ui_click"); setSelectedPlayer(null) }}
+            onChallenge={() => handleChallenge(selectedPlayer)}
+            currentUser={currentUser}
+            pendingTo={pendingTo}
+          />
+        </RpgLayerModal>
+      )}
     </div>
   )
 }

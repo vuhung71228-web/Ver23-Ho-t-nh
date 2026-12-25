@@ -229,7 +229,8 @@ export function AetheriaArtTitle({
             "font-sans font-semibold uppercase text-[#e6d5ad]/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.92)]",
             variant === "hero"
               ? "text-xs tracking-[0.22em] mt-2"
-              : "text-[10px] sm:text-[11px] tracking-[0.16em] mt-1"
+              : "text-[10px] sm:text-[11px] tracking-[0.16em] mt-1",
+            variant === "compact" && "[@media(max-height:520px)]:hidden"
           )}
         >
           {subtitle}

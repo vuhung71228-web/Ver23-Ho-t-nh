@@ -325,7 +325,7 @@ export function CelestialDomainBackdrop({
         phase === "fading" ? "opacity-0 duration-500" : "opacity-100 duration-300",
       )}
     >
-      <img
+      <img decoding="async"
         src={spec.bgSrc}
         alt={spec.domainName}
         referrerPolicy="no-referrer"

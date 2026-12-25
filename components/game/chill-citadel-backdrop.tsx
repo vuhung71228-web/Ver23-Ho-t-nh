@@ -1,18 +1,17 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import sampleIonianImg from "@/src/assets/images/sample_ionian_sanctuary_1796951348456.jpg"
-import sampleMoonlitImg from "@/src/assets/images/sample_moonlit_canyon_1796951350660.jpg"
-import sampleHarborImg from "@/src/assets/images/sample_sunlit_skyharbor_1796951348538.jpg"
-
+const sampleIonianImg = "/assets/images/sample_ionian_sanctuary_1796951348456.jpg"
+const sampleMoonlitImg = "/assets/images/sample_moonlit_canyon_1796951350660.jpg"
+const sampleHarborImg = "/assets/images/sample_sunlit_skyharbor_1796951348538.jpg"
 export type SplashSceneId = "ionia" | "moonlit" | "harbor"
 
 export const SPLASH_SCENE_ORDER: SplashSceneId[] = ["ionia", "moonlit", "harbor"]
 
 export const SPLASH_SCENE_SOURCES: Record<SplashSceneId, string> = {
-  ionia: sampleIonianImg.src,
-  moonlit: sampleMoonlitImg.src,
-  harbor: sampleHarborImg.src,
+  ionia: sampleIonianImg,
+  moonlit: sampleMoonlitImg,
+  harbor: sampleHarborImg,
 }
 
 interface ChillCitadelBackdropProps {
@@ -417,8 +416,11 @@ export function ChillCitadelBackdrop({
     transitionDurRef.current = transitionDurationMs
   }, [transitionDurationMs])
 
+  const wakeRef = useRef<(() => void) | null>(null)
+
   useEffect(() => {
     pausedRef.current = paused
+    if (!paused) wakeRef.current?.()
   }, [paused])
 
   useEffect(() => {
@@ -487,6 +489,10 @@ export function ChillCitadelBackdrop({
 
     syncSizes()
     window.addEventListener("resize", syncSizes)
+    let cachedVig: CanvasGradient | null = null
+    let cachedVigW = 0
+    let cachedVigH = 0
+    let visHandler: (() => void) | null = null
 
     const warmGlow = createGlowSprite(64, [
       [0, "rgba(255, 248, 214, 1)"],
@@ -742,8 +748,46 @@ export function ChillCitadelBackdrop({
           fxCtx.restore()
         }
 
+        let rafActive = true
+        const isSuspended = () => disposed || document.hidden || pausedRef.current
+
+        const scheduleNext = () => {
+          if (disposed || reducedMotion || isSuspended()) {
+            rafActive = false
+            rafId = 0
+            return
+          }
+          rafActive = true
+          rafId = requestAnimationFrame(renderFrame)
+        }
+
+        const wakeLoop = () => {
+          if (disposed || reducedMotion || isSuspended() || rafActive) return
+          lastNow = performance.now()
+          rafActive = true
+          rafId = requestAnimationFrame(renderFrame)
+        }
+        wakeRef.current = wakeLoop
+
+        const onVisibilityChange = () => {
+          if (document.hidden) {
+            if (rafId) cancelAnimationFrame(rafId)
+            rafId = 0
+            rafActive = false
+          } else {
+            wakeLoop()
+          }
+        }
+        visHandler = onVisibilityChange
+        document.addEventListener("visibilitychange", onVisibilityChange, { passive: true })
+
         const renderFrame = (now: number) => {
           if (disposed) return
+          if (document.hidden || pausedRef.current) {
+            rafActive = false
+            rafId = 0
+            return
+          }
           const frameDt = Math.max(0, (now - lastNow) / 1000)
           const rawDt = Math.min(0.05, frameDt)
           const wallDt = Math.min(0.5, frameDt)
@@ -867,26 +911,33 @@ export function ChillCitadelBackdrop({
             renderSceneFxPass(st.sceneA, 1, mapW, mapH, toPx)
           }
 
-          // Subtle cinematic vignette
-          const vig = fxCtx.createRadialGradient(
-            cw * 0.5,
-            ch * 0.48,
-            Math.min(cw, ch) * 0.38,
-            cw * 0.5,
-            ch * 0.5,
-            Math.max(cw, ch) * 0.82
-          )
-          vig.addColorStop(0, "rgba(0, 0, 0, 0)")
-          vig.addColorStop(1, "rgba(4, 6, 11, 0.44)")
-          fxCtx.fillStyle = vig
+          // Subtle cinematic vignette (cached per canvas size to avoid per-frame allocations)
+          if (!cachedVig || cachedVigW !== cw || cachedVigH !== ch) {
+            cachedVig = fxCtx.createRadialGradient(
+              cw * 0.5,
+              ch * 0.48,
+              Math.min(cw, ch) * 0.38,
+              cw * 0.5,
+              ch * 0.5,
+              Math.max(cw, ch) * 0.82
+            )
+            cachedVig.addColorStop(0, "rgba(0, 0, 0, 0)")
+            cachedVig.addColorStop(1, "rgba(4, 6, 11, 0.44)")
+            cachedVigW = cw
+            cachedVigH = ch
+          }
+          fxCtx.fillStyle = cachedVig
           fxCtx.fillRect(0, 0, cw, ch)
 
-          if (!reducedMotion) {
-            rafId = requestAnimationFrame(renderFrame)
-          }
+          scheduleNext()
         }
 
-        rafId = requestAnimationFrame(renderFrame)
+        if (!isSuspended()) {
+          rafActive = true
+          rafId = requestAnimationFrame(renderFrame)
+        } else {
+          rafActive = false
+        }
       } catch {
         setReady(true)
         onReadyRef.current?.()
@@ -897,8 +948,10 @@ export function ChillCitadelBackdrop({
 
     return () => {
       disposed = true
+      wakeRef.current = null
       cancelAnimationFrame(rafId)
       window.removeEventListener("resize", syncSizes)
+      if (visHandler) document.removeEventListener("visibilitychange", visHandler)
     }
   }, [])
 

@@ -1,20 +1,21 @@
 "use client"
 
 import React from "react"
-import indieWorldMap from "@/src/assets/images/indie_world_map_1796777111433.webp"
-import indieCombatBridge from "@/src/assets/images/indie_combat_bridge_1796777110717.webp"
-import indieTavernAltar from "@/src/assets/images/indie_tavern_altar_1796777112197.webp"
-import indieGuildStudy from "@/src/assets/images/indie_guild_study_1796777112528.webp"
-import indieForgeVault from "@/src/assets/images/indie_forge_vault_1796777112546.webp"
-import indieSpireCitadel from "@/src/assets/images/indie_spire_citadel_1796777113026.webp"
-
+const indieWorldMap = "/assets/images/indie_world_map_1796777111433.webp"
+const indieCombatBridge = "/assets/images/indie_combat_bridge_1796777110717.webp"
+const indieTavernAltar = "/assets/images/indie_tavern_altar_1796777112197.webp"
+const indieGuildStudy = "/assets/images/indie_guild_study_1796777112528.webp"
+const indieForgeVault = "/assets/images/indie_forge_vault_1796777112546.webp"
+const indieSpireCitadel = "/assets/images/indie_spire_citadel_1796777113026.webp"
+const octoArenaRuins = "/sprites/arenas/octo_ruins.webp"
 export const INDIE_ART = {
-  worldMap: indieWorldMap.src,
-  combatBridge: indieCombatBridge.src,
-  tavernAltar: indieTavernAltar.src,
-  guildStudy: indieGuildStudy.src,
-  forgeVault: indieForgeVault.src,
-  spireCitadel: indieSpireCitadel.src,
+  worldMap: indieWorldMap,
+  combatBridge: indieCombatBridge,
+  tavernAltar: indieTavernAltar,
+  guildStudy: indieGuildStudy,
+  forgeVault: indieForgeVault,
+  spireCitadel: indieSpireCitadel,
+  octoRuins: octoArenaRuins,
 } as const
 
 export type IndieArtKey = keyof typeof INDIE_ART
@@ -204,7 +205,7 @@ export function IndieSceneCard({
       className={`indie-scene-frame aetheria-notched-frame aetheria-notched-frame--media relative ${heightClass} ${className}`}
     >
       <div aria-hidden className="aetheria-notched-clip pointer-events-none absolute inset-0 z-0 overflow-hidden">
-        <img
+        <img decoding="async"
           src={src}
           alt=""
           referrerPolicy="no-referrer"

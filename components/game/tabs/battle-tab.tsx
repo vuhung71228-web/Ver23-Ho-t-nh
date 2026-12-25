@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   useGameSelector,
   useGameActions,
@@ -693,7 +693,13 @@ function TacticalAnalysisPanel({ stage }: { stage: number }) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function BattleTab() {
+export interface BattleTabProps {
+  mode?: "full" | "formation" | "scout" | "synergy"
+  initialSlot?: number | null
+  onCloseOverlay?: () => void
+}
+
+export function BattleTab({ mode = "full", initialSlot = null, onCloseOverlay }: BattleTabProps = {}) {
   const team = useGameSelector(s => s.team)
   const heroes = useGameSelector(s => s.heroes)
   const teamRowsRaw = useGameSelector(s => s.teamRows)
@@ -717,7 +723,7 @@ export function BattleTab() {
   const { dispatch, startCombat, startWatchCombat, setTeamRow, setReserveSlot, setReserveRow } = useGameActions()
   const { playSound } = useSound()
 
-  const [pickerSlot, setPickerSlot] = useState<number | null>(null)
+  const [pickerSlot, setPickerSlot] = useState<number | null>(initialSlot)
   const [reservePickerSlot, setReservePickerSlot] = useState<number | null>(null)
   const [formationView, setFormationView] = useState<"main" | "reserve">("main")
   const [heroFilter, setHeroFilter] = useState<HeroFilterState>(DEFAULT_HERO_FILTER)
@@ -1305,10 +1311,15 @@ export function BattleTab() {
     : currentStage <= 250 ? "Thiên Giới tràn ngập!"
     : "Hỗn Mang Nguyên Thủy"
 
+  const isOverlay = mode !== "full"
+  const isScoutOnly = mode === "scout"
+  const isSynergyOnly = mode === "synergy"
+  const isFormationOnly = mode === "formation"
+
   return (
-    <div className="tab-workspace">
-      {/* Compact Top Command Bar */}
-      <RealmBanner
+    <div className={cn("tab-workspace", isOverlay && "h-full min-h-0 overflow-hidden gap-2")}>
+      {/* Compact Top Command Bar (hidden inside focused overlays) */}
+      {!isOverlay && <RealmBanner
         theme="battle"
         compact
         title={`Tháp Aetheria · Tầng ${currentStage}`}
@@ -1400,12 +1411,20 @@ export function BattleTab() {
             </span>
           )}
         </div>
-      </RealmBanner>
+      </RealmBanner>}
 
       {/* 3-PANE HORIZONTAL TACTICAL ARENA */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 lg:flex-1 lg:min-h-0">
+      <div className={cn(
+        isOverlay ? "flex flex-1 min-h-0 flex-col gap-2.5 overflow-hidden" : "grid grid-cols-1 md:grid-cols-12 gap-2.5 lg:flex-1 lg:min-h-0",
+        isScoutOnly && "md:grid md:grid-cols-12 overflow-y-auto",
+        isSynergyOnly && "md:grid md:grid-cols-2 overflow-y-auto",
+      )}>
         {/* LEFT PANE: Campaign Diorama, Metrics, Streak & Synergies */}
-        <div className="md:col-span-5 lg:col-span-3 flex flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto pr-0.5">
+        <div className={cn(
+          "flex flex-col gap-2.5 pr-0.5",
+          isOverlay ? (isSynergyOnly ? "contents" : "hidden") : "md:col-span-5 lg:col-span-3 lg:min-h-0 lg:overflow-y-auto",
+        )}>
+          {!isOverlay && (
           <IndieSceneCard
             art="worldMap"
             eyebrow="Hải Trình Chiến Dịch"
@@ -1413,6 +1432,7 @@ export function BattleTab() {
             subtitle={`Đã mở đến tầng ${clearedStage + 1} · Kỷ lục T${highestStage}`}
             heightClass="min-h-[104px] shrink-0"
           />
+          )}
 
           <Card className="ornate-border shrink-0">
             <CardHeader className="py-2.5 px-3">
@@ -1554,7 +1574,10 @@ export function BattleTab() {
         </div>
 
         {/* CENTER PANE: Horizontal Left-to-Right Formation & Reserve Bench */}
-        <Card className="md:col-span-7 lg:col-span-5 xl:col-span-6 ornate-border flex flex-col lg:min-h-0 lg:overflow-hidden">
+        <Card className={cn(
+          "ornate-border flex flex-col min-h-0 overflow-hidden",
+          isFormationOnly ? "flex-1 w-full" : isOverlay ? "hidden" : "md:col-span-7 lg:col-span-5 xl:col-span-6 lg:min-h-0 lg:overflow-hidden",
+        )}>
           <CardHeader className="py-2.5 px-3.5 border-b border-[#f1e5c6]/20 shrink-0 space-y-2">
             <div className="flex items-center justify-between flex-wrap gap-2 border-b border-[#f1e5c6]/16 pb-1.5">
               <div className="flex items-center gap-3">
@@ -1643,7 +1666,7 @@ export function BattleTab() {
             ) : null}
           </CardHeader>
 
-          <CardContent className="p-2.5 sm:p-3 lg:flex-1 lg:min-h-0 lg:overflow-y-auto space-y-2.5">
+          <CardContent className="p-2.5 sm:p-3 flex-1 min-h-0 overflow-y-auto space-y-2.5">
             {formationView === "main" ? (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1912,12 +1935,141 @@ export function BattleTab() {
         </Card>
 
         {/* RIGHT PANE: Enemy Scout & Tactical Analysis */}
-        <div className="md:col-span-12 lg:col-span-4 xl:col-span-3 flex flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto pr-0.5">
+        <div className={cn(
+          "flex flex-col gap-2.5 pr-0.5",
+          isScoutOnly
+            ? (cachedEnemyTeam ? "md:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-2.5 overflow-y-auto" : "md:col-span-12 overflow-y-auto")
+            : isOverlay
+            ? "hidden"
+            : "md:col-span-12 lg:col-span-4 xl:col-span-3 lg:min-h-0 lg:overflow-y-auto",
+        )}>
           <EnemyPreviewPanel stage={currentStage} scoutedStage={scoutedStage} />
           {cachedEnemyTeam && <TacticalAnalysisPanel stage={currentStage} />}
         </div>
       </div>
+      {onCloseOverlay && isFormationOnly && (
+        <div className="flex items-center justify-end gap-2 shrink-0 pt-0.5">
+          <Button
+            size="sm"
+            className="btn-gold h-8 px-4 text-xs font-bold"
+            onClick={() => { playSound("ui_click"); onCloseOverlay() }}
+          >
+            <Check className="size-3.5 mr-1" />
+            Hoàn tất
+          </Button>
+        </div>
+      )}
     </div>
+  )
+}
+
+function BattleModalFrame({
+  title,
+  icon,
+  maxWidth = "max-w-5xl",
+  onClose,
+  children,
+}: {
+  title: string
+  icon: React.ReactNode
+  maxWidth?: string
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const { playSound } = useSound()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        playSound("ui_click")
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [onClose, playSound])
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#060a12]/88 p-2 sm:p-4"
+      onClick={() => { playSound("ui_click"); onClose() }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          "relative flex h-[min(92dvh,780px)] w-full flex-col overflow-hidden rounded-2xl border border-[#f1e5c6]/32 bg-gradient-to-b from-[#172333]/96 via-[#121c2a]/96 to-[#0e1521]/98 shadow-[0_28px_80px_rgba(0,0,0,0.82)]",
+          maxWidth,
+        )}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#f1e5c6]/22 px-3.5 py-2.5 sm:px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            {icon}
+            <h2 className="font-fantasy text-sm sm:text-base font-bold text-[#fbf5e6] truncate">
+              {title}
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={() => { playSound("ui_click"); onClose() }}
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-[#f1e5c6]/28 bg-[#1e2c3f]/80 text-[#f2ece0] hover:border-[#f8de7e]/65 hover:text-white cursor-pointer"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-hidden p-2.5 sm:p-3.5">
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function BattleFormationOverlay({
+  initialSlot = null,
+  onClose,
+}: {
+  initialSlot?: number | null
+  onClose: () => void
+}) {
+  return (
+    <BattleModalFrame
+      title="Sắp Xếp Đội Hình"
+      icon={<Shield className="size-4 text-[#f8de7e] shrink-0" />}
+      maxWidth="max-w-6xl"
+      onClose={onClose}
+    >
+      <BattleTab mode="formation" initialSlot={initialSlot} onCloseOverlay={onClose} />
+    </BattleModalFrame>
+  )
+}
+
+export function BattleScoutOverlay({ onClose }: { onClose: () => void }) {
+  return (
+    <BattleModalFrame
+      title="Thám Thính & Phân Tích Chiến Thuật"
+      icon={<Eye className="size-4 text-[#f29e92] shrink-0" />}
+      maxWidth="max-w-4xl"
+      onClose={onClose}
+    >
+      <BattleTab mode="scout" onCloseOverlay={onClose} />
+    </BattleModalFrame>
+  )
+}
+
+export function BattleSynergyOverlay({ onClose }: { onClose: () => void }) {
+  return (
+    <BattleModalFrame
+      title="Chiến Dịch & Hệ Tộc"
+      icon={<Sparkles className="size-4 text-[#78d2a2] shrink-0" />}
+      maxWidth="max-w-3xl"
+      onClose={onClose}
+    >
+      <BattleTab mode="synergy" onCloseOverlay={onClose} />
+    </BattleModalFrame>
   )
 }
 

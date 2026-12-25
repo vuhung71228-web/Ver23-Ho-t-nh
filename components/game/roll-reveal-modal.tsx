@@ -193,7 +193,7 @@ function GachaWishCutscene({
       className="fixed inset-0 z-[210] bg-[#10131e] overflow-hidden select-none cursor-pointer flex items-center justify-center"
     >
       {/* Illustrated Astral Shrine panoramic art */}
-      <img
+      <img decoding="async"
         src={INDIE_ART.tavernAltar}
         alt="Đền Đài Triệu Hồi Tinh Tú"
         referrerPolicy="no-referrer"
@@ -222,7 +222,7 @@ function GachaWishCutscene({
           e.stopPropagation()
           onComplete()
         }}
-        className="absolute top-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-black/70 px-3.5 py-2 text-xs font-sans font-bold text-amber-200 hover:bg-amber-500/25 backdrop-blur-sm cursor-pointer"
+        className="absolute top-4 right-4 z-30 inline-flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-black/88 px-3.5 py-2 text-xs font-sans font-bold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
       >
         <FastForward className="size-3.5" />
         Bỏ Qua
@@ -231,8 +231,8 @@ function GachaWishCutscene({
       {/* Center Summon Astrolabe Target */}
       <div className="relative z-10 flex items-center justify-center">
         <div
-          className="relative w-36 h-36 sm:w-52 sm:h-52 [@media(max-height:500px)]:!w-32 [@media(max-height:500px)]:!h-32 flex items-center justify-center"
-          style={{ filter: `drop-shadow(0 0 36px ${hex})` }}
+          className="relative w-36 h-36 sm:w-52 sm:h-52 [@media(max-height:500px)]:!w-32 [@media(max-height:500px)]:!h-32 flex items-center justify-center rounded-full"
+          style={{ boxShadow: `0 0 42px ${hex}66` }}
         >
           <div
             aria-hidden
@@ -254,7 +254,7 @@ function GachaWishCutscene({
               opacity: stage === "meteor" ? 0.55 : 0.95,
             }}
           />
-          <Gem className="relative z-10 size-9 sm:size-12 [@media(max-height:500px)]:!size-8 text-white drop-shadow-[0_0_20px_rgba(255,255,255,0.95)]" />
+          <Gem className="relative z-10 size-9 sm:size-12 [@media(max-height:500px)]:!size-8 text-white" />
         </div>
       </div>
 
@@ -320,7 +320,7 @@ function GachaWishCutscene({
       {/* Bottom Wish Banner */}
       <div className="absolute bottom-3 sm:bottom-6 inset-x-4 text-center z-20 pointer-events-none">
         <p
-          className="font-fantasy text-lg sm:text-2xl font-black tracking-wide drop-shadow-[0_3px_14px_rgba(0,0,0,0.95)]"
+          className="font-fantasy text-lg sm:text-2xl font-black tracking-wide [text-shadow:0_3px_14px_rgba(0,0,0,0.95)]"
           style={{ color: isHigh ? hex : "#fde68a" }}
         >
           {isHigh
@@ -416,7 +416,7 @@ function RevealCard({
 
           {result.avatarSrc && !imgErr ? (
             <div className={cn("roll-avatar", "roll-avatar--in", isRare && "roll-avatar--rare")}>
-              <img
+              <img decoding="async"
                 src={result.avatarSrc}
                 alt={result.name}
                 referrerPolicy="no-referrer"
@@ -592,7 +592,7 @@ function SingleDramaticReveal({ result, onClose }: { result: RollResult; onClose
 
         <div className="relative z-10 flex flex-col items-center gap-3">
           {result.avatarSrc && !imgErr ? (
-            <img
+            <img decoding="async"
               src={result.avatarSrc}
               alt={result.name}
               referrerPolicy="no-referrer"
@@ -602,8 +602,8 @@ function SingleDramaticReveal({ result, onClose }: { result: RollResult; onClose
                 animation: "kf-silhouette-reveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards",
               }}
               className={cn(
-                "roll-single-avatar shadow-[0_0_32px_rgba(251,191,36,0.5)]",
-                result.id === "h_florenwalker" ? "object-[50%_18%]" : "object-center",
+                "h-40 w-40 sm:h-48 sm:w-48 octo-sprite-drop",
+                getHeroAvatarImgClass(result.id),
               )}
             />
           ) : (

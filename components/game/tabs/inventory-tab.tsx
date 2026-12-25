@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useGameSelector, useGameActions, resolveHeroProgressionSeal } from "@/lib/game/state/store"
 import { ITEMS_BY_ID } from "@/lib/game/data/items"
 import { HEROES_BY_ID } from "@/lib/game/data/heroes"
@@ -26,6 +26,7 @@ import { IndieEmptyVignette } from "@/components/game/indie-art"
 import { resolveHeroAvatarSrc, getHeroAvatarImgClass } from "@/lib/game/avatar/resolve-avatar"
 import { cn } from "@/lib/utils"
 import { useSound } from "@/hooks/use-sound"
+import { RpgLayerModal } from "@/components/game/rpg-layer"
 import type { EquipSlot, InventoryItem, ItemTemplate, Rarity } from "@/lib/game/types"
 import { toast } from "sonner"
 import {
@@ -90,6 +91,27 @@ function EquipToHeroModal({
   const { dispatch } = useGameActions()
   const { playSound } = useSound()
   const [heroSearch, setHeroSearch] = useState("")
+  const [rowLimit, setRowLimit] = useState(24)
+  const modalScrollRef = useRef<HTMLDivElement | null>(null)
+  const modalLoadMoreRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        playSound("ui_click")
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [onClose, playSound])
+
+  useEffect(() => {
+    setRowLimit(24)
+  }, [heroSearch])
 
   const progression = useMemo(
     () => ({ clearedStage, accountLevel }),
@@ -120,9 +142,6 @@ function EquipToHeroModal({
           ? scoreItemForHero(h, tpl, inventory, slot, curItemId, curInvUid, progression)
           : -1
         const newScore = scoreItemForHero(h, tpl, inventory, slot, item.id, inv.uid, progression)
-        const diffs = isCurrentOwner
-          ? []
-          : computeSlotStatDiff(h, tpl, inventory, slot, item.id, inv.uid, progression)
         const isUpgrade = !isCurrentOwner && (!curItemId || newScore > curScore + 2)
         const seal = resolveHeroProgressionSeal(h, tpl.rarity, progression)
         const itemOverTier = rarityRank(item.rarity) > rarityRank(seal.effectiveRarity)
@@ -132,7 +151,6 @@ function EquipToHeroModal({
           isOnTeam,
           isCurrentOwner,
           curTpl,
-          diffs,
           newScore,
           curScore,
           isUpgrade,
@@ -149,11 +167,38 @@ function EquipToHeroModal({
       })
   }, [heroes, heroSearch, teamSet, currentOwner, slot, inventory, item.id, item.rarity, inv.uid, progression])
 
+  const displayedHeroRows = useMemo(() => {
+    return heroRows.slice(0, rowLimit).map((row) => ({
+      ...row,
+      diffs: row.isCurrentOwner
+        ? []
+        : computeSlotStatDiff(row.hero, row.tpl, inventory, slot, item.id, inv.uid, progression),
+    }))
+  }, [heroRows, rowLimit, inventory, slot, item.id, inv.uid, progression])
+
+  useEffect(() => {
+    if (heroRows.length <= rowLimit) return
+    const target = modalLoadMoreRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const scroller = modalScrollRef.current
+    const root = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setRowLimit((v) => v + 24)
+        }
+      },
+      { root, rootMargin: "220px 0px" },
+    )
+    io.observe(target)
+    return () => io.disconnect()
+  }, [heroRows.length, rowLimit])
+
   const slotLabel = slot === "weapon" ? "Vũ Khí" : slot === "armor" ? "Giáp" : "Trang Sức"
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[60] bg-black/84 flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -197,17 +242,18 @@ function EquipToHeroModal({
           <span className="text-[11px] text-[#b9b4aa] shrink-0 font-mono">{heroRows.length} tướng</span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+        <div ref={modalScrollRef} className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
           {heroRows.length === 0 ? (
             <p className="text-center text-xs text-[#9f998d] py-8">Không tìm thấy anh hùng phù hợp.</p>
           ) : (
-            heroRows.map(({ hero, tpl, isOnTeam, isCurrentOwner, curTpl, diffs, isUpgrade, itemOverTier, effectiveRarity }) => {
-              const avatarSrc = resolveHeroAvatarSrc(tpl.id)
-              return (
-                <div
-                  key={hero.uid}
-                  className={cn(
-                    "rounded-xl border p-2.5 flex items-center justify-between gap-2.5 transition-colors",
+            <>
+              {displayedHeroRows.map(({ hero, tpl, isOnTeam, isCurrentOwner, curTpl, diffs, isUpgrade, itemOverTier, effectiveRarity }) => {
+                const avatarSrc = resolveHeroAvatarSrc(tpl.id)
+                return (
+                  <div
+                    key={hero.uid}
+                    className={cn(
+                      "perf-row-item rounded-xl border p-2.5 flex items-center justify-between gap-2.5 transition-colors",
                     isCurrentOwner
                       ? "border-[#6ec89a]/55 bg-[#14231e]"
                       : isUpgrade
@@ -216,15 +262,16 @@ function EquipToHeroModal({
                   )}
                 >
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                    <div className="size-10 rounded-lg border border-[#c79a4b]/40 bg-[#0f121d] overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="relative h-12 w-12 shrink-0 flex items-end justify-center">
+                      <span className="octo-sprite-shadow h-1.5 w-9 bottom-0" aria-hidden />
                       {avatarSrc ? (
-                        <img
+                        <img decoding="async" loading="lazy"
                           src={avatarSrc}
                           alt={tpl.name}
-                          className={getHeroAvatarImgClass(tpl.id)}
+                          className={getHeroAvatarImgClass(tpl.id, "relative z-10 octo-sprite-drop")}
                         />
                       ) : (
-                        <Users className="size-4 text-[#e2b154]" />
+                        <Users className="size-4 text-[#e2b154] self-center" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -297,6 +344,21 @@ function EquipToHeroModal({
                     >
                       Đang mặc · Tháo
                     </Button>
+                  ) : (["weapon", "armor", "trinket"] as const).some(
+                      (sl) =>
+                        sl !== slot &&
+                        hero.equipment?.[sl] === item.id &&
+                        hero.equipmentInvUid?.[sl] !== inv.uid,
+                    ) ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled
+                      className="h-7 px-2.5 text-xs shrink-0 border-[#c79a4b]/25 text-[#9f998d]"
+                      title="Mỗi tướng không thể mặc 2 món giống hệt nhau"
+                    >
+                      Trùng đồ
+                    </Button>
                   ) : (
                     <Button
                       size="sm"
@@ -319,8 +381,22 @@ function EquipToHeroModal({
                     </Button>
                   )}
                 </div>
-              )
-            })
+                )
+              })}
+              {heroRows.length > rowLimit && (
+                <button
+                  ref={modalLoadMoreRef}
+                  type="button"
+                  onClick={() => {
+                    playSound("ui_click")
+                    setRowLimit((v) => v + 24)
+                  }}
+                  className="w-full py-2 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-xs font-semibold text-[#e8cf97] cursor-pointer"
+                >
+                  Xem thêm ({heroRows.length - rowLimit} tướng)
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -342,8 +418,12 @@ export function InventoryTab() {
   const [bulkMode, setBulkMode] = useState(false)
   const [selectedUids, setSelectedUids] = useState<Set<string>>(new Set())
   const [equipModalUid, setEquipModalUid] = useState<string | null>(null)
+  const [inspectedUid, setInspectedUid] = useState<string | null>(null)
+  const [visibleLimit, setVisibleLimit] = useState(48)
+  const bagScrollRef = useRef<HTMLDivElement | null>(null)
+  const bagLoadMoreRef = useRef<HTMLButtonElement | null>(null)
 
-  const totalUnits = inventory.reduce((s, i) => s + i.quantity, 0)
+  const totalUnits = inventory.reduce((s, i) => s + (i.quantity ?? 1), 0)
   const equippedMap = useMemo(() => getEquippedInventoryMap(heroes), [heroes])
 
   const equipModalEntry = useMemo(() => {
@@ -382,7 +462,7 @@ export function InventoryTab() {
         return getItemInstancePrice(b.item, b.inv) - getItemInstancePrice(a.item, a.inv)
       }
       if (sortMode === "quantity") {
-        return b.inv.quantity - a.inv.quantity
+        return (b.inv.quantity ?? 1) - (a.inv.quantity ?? 1)
       }
       return a.item.name.localeCompare(b.item.name, "vi")
     })
@@ -439,11 +519,50 @@ export function InventoryTab() {
       if (!selectedUids.has(inv.uid) || inv.locked || equippedMap.has(inv.uid)) continue
       const it = ITEMS_BY_ID[inv.itemId]
       if (!it) continue
-      itemsCount += inv.quantity
-      goldGain += getItemSellPrice(it, inv) * inv.quantity
+      const qty = inv.quantity ?? 1
+      itemsCount += qty
+      goldGain += getItemSellPrice(it, inv) * qty
     }
     return { itemsCount, goldGain }
   }, [inventory, selectedUids, equippedMap])
+
+  useEffect(() => {
+    setVisibleLimit(48)
+  }, [filterKind, equipFilter, sortMode, searchQuery])
+
+  const displayedGroups = useMemo(() => {
+    const out: Array<{
+      group: string
+      totalCount: number
+      entries: Array<{ inv: InventoryItem; item: ItemTemplate }>
+    }> = []
+    let remaining = visibleLimit
+    for (const [group, entries] of Object.entries(groups)) {
+      if (remaining <= 0) break
+      const slice = entries.slice(0, remaining)
+      out.push({ group, totalCount: entries.length, entries: slice })
+      remaining -= slice.length
+    }
+    return out
+  }, [groups, visibleLimit])
+
+  useEffect(() => {
+    if (filteredEntries.length <= visibleLimit) return
+    const target = bagLoadMoreRef.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const scroller = bagScrollRef.current
+    const root = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : null
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleLimit((v) => v + 48)
+        }
+      },
+      { root, rootMargin: "280px 0px" },
+    )
+    io.observe(target)
+    return () => io.disconnect()
+  }, [filteredEntries.length, visibleLimit])
 
   const handleConfirmBulkSell = () => {
     if (selectedSummary.itemsCount <= 0) return
@@ -680,235 +799,271 @@ export function InventoryTab() {
         </div>
       )}
 
-      <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5 space-y-3">
-        {Object.entries(groups).length === 0 ? (
+      <div ref={bagScrollRef} className="flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-2.5">
+        {displayedGroups.length === 0 ? (
           <IndieEmptyVignette
             variant="chest"
             title="Không Có Vật Phẩm Phù Hợp"
             subtitle="Chưa có món đồ nào khớp bộ lọc hoặc từ khóa tìm kiếm bạn đang chọn."
           />
         ) : (
-          Object.entries(groups).map(([group, entries]) => (
-            <Card key={group} className="ornate-border border-[#c79a4b]/30">
-              <CardHeader className="py-2.5 px-3.5 border-b border-[#c79a4b]/20">
-                <CardTitle className="font-fantasy text-sm text-[#e8cf97] flex items-center gap-2">
-                  <Backpack className="size-4 text-[#e2b154] shrink-0" />
-                  {group}
-                  <span className="text-xs font-mono text-[#6ec89a]">({entries.length})</span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-2.5 sm:p-3">
-                <div className="grid grid-cols-1 min-[520px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+          <>
+            {displayedGroups.map(({ group, totalCount, entries }) => (
+              <div key={group} className="rounded-xl border border-[#c79a4b]/28 bg-[#101824]/82 overflow-hidden">
+                <div className="flex items-center gap-2 border-b border-[#c79a4b]/18 bg-[#162131]/76 px-3 py-1.5">
+                  <Backpack className="size-3.5 text-[#e2b154] shrink-0" />
+                  <span className="font-fantasy text-xs sm:text-sm font-bold text-[#e8cf97]">{group}</span>
+                  <span className="text-[11px] font-mono text-[#6ec89a]">({totalCount})</span>
+                </div>
+                <div className="p-2.5 grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-2">
                   {entries.map(({ inv, item: it }) => {
                     const isLuckPotion = LUCK_POTION_IDS.has(inv.itemId)
-                    const tier = LUCK_POTION_TIER[inv.itemId]
                     const owner = equippedMap.get(inv.uid)
                     const isProtected = !!inv.locked || !!owner
                     const isSelected = selectedUids.has(inv.uid)
                     const unitPrice = getItemSellPrice(it, inv)
-                    const slotTag =
-                      it.kind === "equip"
-                        ? it.slot === "weapon"
-                          ? "Vũ Khí"
-                          : it.slot === "armor"
-                          ? "Giáp"
-                          : "Trang Sức"
-                        : it.kind === "potion"
-                        ? "Dược Phẩm"
-                        : it.kind === "artifact"
-                        ? "Cổ Vật"
-                        : "Vật Liệu"
+                    const qty = inv.quantity ?? 1
 
                     return (
-                      <div
+                      <button
                         key={inv.uid}
+                        type="button"
                         onClick={() => {
-                          if (bulkMode && !isProtected) toggleSelect(inv.uid)
+                          if (bulkMode) {
+                            if (!isProtected) toggleSelect(inv.uid)
+                            return
+                          }
+                          playSound("ui_click")
+                          setInspectedUid(inv.uid)
                         }}
                         className={cn(
-                          "item-card-frame relative rounded-xl border-2 p-3 transition-all duration-150 flex flex-col justify-between",
+                          "perf-grid-item rpg-shop-tile group flex flex-col items-center p-2 text-center cursor-pointer",
                           RARITY_BG_CLASS[it.rarity],
-                          bulkMode && !isProtected && "cursor-pointer hover:-translate-y-0.5",
-                          bulkMode && isProtected && "opacity-65",
+                          bulkMode && isProtected && "opacity-45",
                           bulkMode && isSelected && "ring-2 ring-rose-400 border-rose-400!",
                         )}
                       >
-                        <div>
-                          <div className="flex items-start gap-2.5">
-                            <ItemArtwork item={it} size="md" />
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-1">
-                                <h4
-                                  className={cn(
-                                    "font-fantasy font-bold text-sm leading-tight",
-                                    RARITY_TEXT_CLASS[it.rarity],
-                                  )}
-                                >
-                                  {isLuckPotion && "✨ "}
-                                  {it.name}
-                                </h4>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {bulkMode && !isProtected && (
-                                    <span
-                                      className={cn(
-                                        "size-5 rounded-md border flex items-center justify-center",
-                                        isSelected
-                                          ? "bg-rose-500 border-rose-300 text-white"
-                                          : "bg-[#121522] border-[#c79a4b]/40 text-transparent",
-                                      )}
-                                    >
-                                      <Check className="size-3" />
-                                    </span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      playSound("ui_click")
-                                      toggleItemLock(inv.uid)
-                                    }}
-                                    title={inv.locked ? "Mở khóa vật phẩm" : "Khóa vật phẩm (tránh bán nhầm)"}
-                                    className={cn(
-                                      "size-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer",
-                                      inv.locked
-                                        ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
-                                        : "border-[#c79a4b]/25 bg-[#121522]/80 text-[#9f998d] hover:text-[#f8de7e]",
-                                    )}
-                                  >
-                                    {inv.locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 mt-1 flex-wrap text-[10px]">
-                                <span
-                                  className={cn(
-                                    "font-sans font-bold uppercase tracking-wider",
-                                    RARITY_TEXT_CLASS[it.rarity],
-                                  )}
-                                >
-                                  {RARITY_LABEL[it.rarity]}
-                                </span>
-                                <span className="text-[#c79a4b]/45" aria-hidden>·</span>
-                                <span className="text-[#b9b4aa]">{slotTag}</span>
-                                <span className="text-[#c79a4b]/45" aria-hidden>·</span>
-                                <span className="font-mono font-bold text-[#e8cf97]">×{inv.quantity}</span>
-                              </div>
-
-                              {owner && (
-                                <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-[#7ab6e8]/45 bg-[#7ab6e8]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#a8d0ee]">
-                                  <UserCheck className="size-3 shrink-0" />
-                                  <span className="truncate">Đang mặc: {owner.heroName}</span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          <ItemDescriptionPlaque description={it.description} className="mt-2.5" />
-
-                          <ItemDetailPanel
-                            item={it}
-                            innate={inv.innate}
-                            rolledStats={inv.rolledStats}
-                            rolledStatMult={inv.rolledStatMult}
-                            rolledPrice={inv.rolledPrice}
-                            hideDescription
-                            className="mt-2"
-                          />
-                        </div>
-
-                        <div
-                          className="mt-3 pt-2.5 border-t border-[#c79a4b]/20 space-y-2"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1 text-amber-300 font-bold text-xs tabular-nums">
-                              <Coins className="size-3.5" />
-                              <span className="font-mono">{unitPrice.toLocaleString()}</span>
-                              <span className="text-[#9f998d] font-normal">/cái</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                              {it.kind === "equip" && it.slot && (
-                                <Button
-                                  size="sm"
-                                  className="btn-cyan text-xs px-2.5 h-7"
-                                  onClick={() => {
-                                    playSound("ui_click")
-                                    setEquipModalUid(inv.uid)
-                                  }}
-                                >
-                                  <Users className="size-3 mr-1" />
-                                  {owner ? "Đổi tướng" : "Mặc cho tướng"}
-                                </Button>
-                              )}
-                              {isLuckPotion && (
-                                <Button
-                                  size="sm"
-                                  className="btn-gold text-xs px-2.5 h-7"
-                                  onClick={() => {
-                                    playSound("treasure")
-                                    useLuckPotion(inv.uid, tier)
-                                  }}
-                                >
-                                  <Sparkles className="size-3 mr-1" />
-                                  Dùng
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={isProtected}
-                              title={
-                                inv.locked
-                                  ? "Vật phẩm đang khóa"
-                                  : owner
-                                  ? `Đang được ${owner.heroName} trang bị`
-                                  : "Bán 1 cái"
-                              }
-                              className="h-6.5 px-2.5 text-[11px] border-[#6ec89a]/45 bg-[#6ec89a]/15 text-[#96e0b7] hover:bg-[#6ec89a]/25 disabled:opacity-45"
-                              onClick={() => {
-                                playSound("coin")
-                                sellItem(inv.uid, 1)
-                              }}
-                            >
-                              {inv.quantity > 1 ? "Bán 1" : "Bán"}
-                            </Button>
-                            {inv.quantity > 1 && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={isProtected}
-                                title={
-                                  inv.locked
-                                    ? "Vật phẩm đang khóa"
-                                    : owner
-                                    ? `Đang được ${owner.heroName} trang bị`
-                                    : `Bán tất cả ×${inv.quantity} (+${(unitPrice * inv.quantity).toLocaleString()}🪙)`
-                                }
-                                className="h-6.5 px-2 text-[11px] border-amber-400/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-45"
-                                onClick={() => {
-                                  playSound("coin")
-                                  sellItem(inv.uid, inv.quantity)
-                                }}
-                              >
-                                Bán hết (×{inv.quantity})
-                              </Button>
+                        {/* Top corner pips */}
+                        <span className="absolute left-1 top-1 rounded-[3px] bg-[#0b121d]/92 border border-white/14 px-1 py-[1px] font-mono text-[9px] font-bold text-[#f4e4b5] leading-none">
+                          ×{qty}
+                        </span>
+                      <div className="absolute right-1 top-1 flex items-center gap-0.5">
+                        {inv.locked && (
+                          <span className="grid size-4 place-items-center rounded-[3px] bg-amber-500/25 border border-amber-400/55 text-amber-300">
+                            <Lock className="size-2.5" />
+                          </span>
+                        )}
+                        {bulkMode && !isProtected && (
+                          <span
+                            className={cn(
+                              "size-4 rounded-[3px] border flex items-center justify-center",
+                              isSelected
+                                ? "bg-rose-500 border-rose-300 text-white"
+                                : "bg-[#0d1420] border-[#c79a4b]/45 text-transparent",
                             )}
-                          </div>
-                        </div>
+                          >
+                            <Check className="size-2.5" />
+                          </span>
+                        )}
                       </div>
-                    )
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          ))
+
+                      <div className="mt-2.5 mb-1 transition-transform duration-150 group-hover:scale-[1.06]">
+                        <ItemArtwork item={it} size="md" />
+                      </div>
+
+                      <p className={cn("font-sans text-[10.5px] font-bold leading-tight line-clamp-2 min-h-[2.3em] w-full", RARITY_TEXT_CLASS[it.rarity])}>
+                        {isLuckPotion && "✨ "}{it.name}
+                      </p>
+
+                      {owner ? (
+                        <span className="mt-1 w-full truncate rounded-[3px] border border-[#7ab6e8]/45 bg-[#16283d] px-1 py-[1px] text-[9px] font-semibold text-[#a8d0ee]">
+                          {owner.heroName}
+                        </span>
+                      ) : (
+                        <span className="mt-1 font-mono text-[9.5px] text-[#e2b154]/90 tabular-nums">
+                          {unitPrice.toLocaleString()}🪙
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            ))}
+            {filteredEntries.length > visibleLimit && (
+              <button
+                ref={bagLoadMoreRef}
+                type="button"
+                onClick={() => {
+                  playSound("ui_click")
+                  setVisibleLimit((v) => v + 48)
+                }}
+                className="w-full py-2 rounded-lg border border-[#c79a4b]/35 bg-[#171b2a] hover:bg-[#1f2438] text-xs font-semibold text-[#e8cf97] cursor-pointer"
+              >
+                Xem thêm ({filteredEntries.length - visibleLimit} vật phẩm)
+              </button>
+            )}
+          </>
         )}
       </div>
+
+      {/* Layer 2: Item Inspection & Actions Modal */}
+      {(() => {
+        if (!inspectedUid) return null
+        const inv = inventory.find((i) => i.uid === inspectedUid)
+        if (!inv) return null
+        const it = ITEMS_BY_ID[inv.itemId]
+        if (!it) return null
+        const isLuckPotion = LUCK_POTION_IDS.has(inv.itemId)
+        const tier = LUCK_POTION_TIER[inv.itemId]
+        const owner = equippedMap.get(inv.uid)
+        const isProtected = !!inv.locked || !!owner
+        const unitPrice = getItemSellPrice(it, inv)
+        const slotTag =
+          it.kind === "equip"
+            ? it.slot === "weapon"
+              ? "Vũ Khí"
+              : it.slot === "armor"
+              ? "Giáp"
+              : "Trang Sức"
+            : it.kind === "potion"
+            ? "Dược Phẩm"
+            : it.kind === "artifact"
+            ? "Cổ Vật"
+            : "Vật Liệu"
+
+        const invQty = inv.quantity ?? 1
+
+        return (
+          <RpgLayerModal
+            depth={1}
+            maxWidth="max-w-lg"
+            backLabel="Kho đồ"
+            title={<span className={RARITY_TEXT_CLASS[it.rarity]}>{it.name}</span>}
+            subtitle={`${RARITY_LABEL[it.rarity]} · ${slotTag} · Số lượng ×${invQty}`}
+            headerRight={
+              <button
+                type="button"
+                onClick={() => {
+                  playSound("ui_click")
+                  toggleItemLock(inv.uid)
+                }}
+                title={inv.locked ? "Mở khóa vật phẩm" : "Khóa vật phẩm"}
+                className={cn(
+                  "rpg-plate flex h-7 items-center gap-1 px-2 text-[11px] font-semibold cursor-pointer",
+                  inv.locked ? "border-amber-400/65 text-amber-300" : "text-[#cbd5e1]",
+                )}
+              >
+                {inv.locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
+                <span className="hidden sm:inline">{inv.locked ? "Đã khóa" : "Khóa"}</span>
+              </button>
+            }
+            onClose={() => setInspectedUid(null)}
+            footer={
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 text-amber-300 font-bold text-xs tabular-nums">
+                  <Coins className="size-3.5" />
+                  <span className="font-mono">{unitPrice.toLocaleString()}</span>
+                  <span className="text-[#9fb0c4] font-normal">/cái</span>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isProtected}
+                    className="h-8 px-2.5 text-xs border-[#6ec89a]/45 bg-[#6ec89a]/15 text-[#96e0b7] hover:bg-[#6ec89a]/25 disabled:opacity-40"
+                    onClick={() => {
+                      playSound("coin")
+                      sellItem(inv.uid, 1)
+                      if (invQty <= 1) setInspectedUid(null)
+                    }}
+                  >
+                    {invQty > 1 ? "Bán 1" : "Bán"}
+                  </Button>
+                  {invQty > 1 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isProtected}
+                      className="h-8 px-2.5 text-xs border-amber-400/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                      onClick={() => {
+                        playSound("coin")
+                        sellItem(inv.uid, invQty)
+                        setInspectedUid(null)
+                      }}
+                    >
+                      Bán hết (×{invQty})
+                    </Button>
+                  )}
+                  {isLuckPotion && (
+                    <Button
+                      size="sm"
+                      className="btn-gold rpg-cta-gold h-8 px-3 text-xs"
+                      onClick={() => {
+                        playSound("treasure")
+                        // eslint-disable-next-line react-hooks/rules-of-hooks -- game action
+                        useLuckPotion(inv.uid, tier)
+                        if (invQty <= 1) setInspectedUid(null)
+                      }}
+                    >
+                      <Sparkles className="size-3 mr-1" />
+                      Dùng
+                    </Button>
+                  )}
+                  {it.kind === "equip" && it.slot && (
+                    <Button
+                      size="sm"
+                      className="btn-cyan h-8 px-3 text-xs"
+                      onClick={() => {
+                        playSound("ui_click")
+                        setEquipModalUid(inv.uid)
+                      }}
+                    >
+                      <Users className="size-3 mr-1" />
+                      {owner ? "Đổi tướng" : "Mặc cho tướng"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            }
+          >
+            <div className="space-y-3">
+              <div className={cn("flex items-center gap-3 rounded-xl border p-3", RARITY_BG_CLASS[it.rarity])}>
+                <ItemArtwork item={it} size="lg" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className={cn("font-fantasy text-base font-bold leading-tight", RARITY_TEXT_CLASS[it.rarity])}>
+                    {it.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className={cn("font-bold uppercase tracking-wider", RARITY_TEXT_CLASS[it.rarity])}>
+                      {RARITY_LABEL[it.rarity]}
+                    </span>
+                    <span className="text-[#c79a4b]/50">·</span>
+                    <span className="text-[#c8d2df]">{slotTag}</span>
+                  </div>
+                  {owner && (
+                    <div className="inline-flex items-center gap-1 rounded-md border border-[#7ab6e8]/45 bg-[#7ab6e8]/15 px-2 py-0.5 text-[10.5px] font-semibold text-[#a8d0ee]">
+                      <UserCheck className="size-3 shrink-0" />
+                      Đang mặc: {owner.heroName}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <ItemDescriptionPlaque description={it.description} />
+
+              <ItemDetailPanel
+                item={it}
+                innate={inv.innate}
+                rolledStats={inv.rolledStats}
+                rolledStatMult={inv.rolledStatMult}
+                rolledPrice={inv.rolledPrice}
+                hideDescription
+              />
+            </div>
+          </RpgLayerModal>
+        )
+      })()}
     </div>
   )
 }
